@@ -72,7 +72,17 @@ class ApiService {
   async publishPoster({ spotifyAlbumId, albumName, artistsName, releaseDate, posterJson, visibility = 'public', albumNameOriginal, artistsNameOriginal, albumMetadata }) {
     return this.request('/api/posters', {
       method: 'POST',
-      body: JSON.stringify({ spotifyAlbumId, albumName, artistsName, releaseDate, posterJson, visibility, albumNameOriginal, artistsNameOriginal, albumMetadata })
+      body: JSON.stringify({
+        spotifyAlbumId,
+        albumName,
+        artistsName,
+        releaseDate,
+        posterJson,
+        visibility,
+        albumNameOriginal,
+        artistsNameOriginal,
+        ...(albumMetadata == null ? {} : { albumMetadata })
+      })
     })
   }
 
