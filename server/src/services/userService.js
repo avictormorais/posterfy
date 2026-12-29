@@ -11,6 +11,9 @@ const requestWelcomeEmail = async (user) => {
 }
 
 class UserService {
+  async revokeAllTokens(userId) {
+    return User.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } })
+  }
   async generateUsername(name) {
     const base = name.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 20)
     let username = base

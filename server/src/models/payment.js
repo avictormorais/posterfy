@@ -21,6 +21,7 @@ const PaymentSchema = new mongoose.Schema({
   },
   stripePriceId: { type: String, required: true },
   stripeCheckoutSessionId: { type: String, default: null },
+  checkoutFlowId: { type: String, default: null },
   stripeCheckoutUrl: { type: String, default: null, select: false },
   stripePaymentIntentId: { type: String, default: null },
   stripeChargeId: { type: String, default: null },

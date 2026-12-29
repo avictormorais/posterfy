@@ -26,7 +26,17 @@ class AuthController {
   }
 
   async logout(req, res) {
-    res.json({ message: 'Logout successful' })
+    try {
+      await UserService.revokeAllTokens(req.user.id)
+      if (req.session) {
+        await new Promise((resolve, reject) => {
+          req.session.destroy(error => (error ? reject(error) : resolve()))
+        })
+      }
+      res.json({ message: 'Logout successful' })
+    } catch (error) {
+      res.status(500).json({ error: 'Logout failed' })
+    }
   }
 
   async getUser(req, res) {

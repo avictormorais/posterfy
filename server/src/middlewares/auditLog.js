@@ -1,9 +1,7 @@
 import AdminLog from '../models/adminLog.js'
 
 const normalizeIp = (req) => {
-  const forwarded = req.headers['x-forwarded-for']
-  const raw = forwarded ? forwarded.split(',')[0].trim() : (req.ip || '')
-  return raw.replace(/^::ffff:/, '')
+  return (req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '')
 }
 
 export const auditLog = (action, targetType) => (req, res, next) => {

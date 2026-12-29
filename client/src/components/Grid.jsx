@@ -104,8 +104,7 @@ const PaginationContainer = styled.div`
 `;
 
 function Grid({ query, onclick }) {
-    const {t} = useTranslation();
-
+    const { t } = useTranslation();
     const [albums, setAlbums] = useState([]);
     const [token, setToken] = useState('');
     const [offset, setOffset] = useState(0);
@@ -116,246 +115,135 @@ function Grid({ query, onclick }) {
     const [showButton, setShowButton] = useState(false);
     const [hasRequestedOnce, setHasRequestedOnce] = useState(false);
     const requestIdRef = useRef(0);
+    const timerRef = useRef(null);
+    const loadMoreControllerRef = useRef(null);
     const limit = 10;
 
     useEffect(() => {
+        const controller = new AbortController();
         const fetchAccessToken = async () => {
-            const clientId = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
-            const clientSecret = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
-
-            const response = await fetch('https://accounts.spotify.com/api/token', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'Authorization': `Basic ${btoa(`${clientId}:${clientSecret}`)}`
-                },
-                body: 'grant_type=client_credentials'
-            });
-
-            const data = await response.json();
-            setToken(data.access_token);
+            try {
+                const clientId = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
+                const clientSecret = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
+                const response = await fetch('https://accounts.spotify.com/api/token', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`
+                    },
+                    body: 'grant_type=client_credentials',
+                    signal: controller.signal
+                });
+                if (!response.ok) throw new Error('Spotify token request failed');
+                const data = await response.json();
+                if (!controller.signal.aborted) setToken(data.access_token || '');
+            } catch (error) {
+                if (error.name !== 'AbortError') console.error(error);
+            }
         };
-
         fetchAccessToken();
+        return () => controller.abort();
     }, []);
 
     useEffect(() => {
-        requestIdRef.current += 1;
+        if (!token) return undefined;
+        const controller = new AbortController();
+        const requestId = ++requestIdRef.current;
         setAlbums([]);
         setOffset(0);
         setHasMore(true);
         setPreviousAlbumsCount(0);
+        setLoadingMore(false);
         setShowButton(false);
         setHasRequestedOnce(false);
+        setLoading(true);
 
-        if (token) {
-            setLoading(true);
-        }
+        const year = new Date().getFullYear();
+        const searchQuery = query || `tag:new year:${year}`;
+        fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(searchQuery)}&type=album&limit=${limit}&offset=0`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal
+        })
+            .then(async response => {
+                if (!response.ok) throw new Error(`Spotify search failed (${response.status})`);
+                return response.json();
+            })
+                .then(data => {
+                    if (requestId !== requestIdRef.current) return;
+                    const items = (data.albums?.items || []).filter(Boolean);
+                    const mapped = items.map(album => ({
+                        id: album.id,
+                        title: album.name,
+                        artist: album.artists?.map(artist => artist.name).join(', '),
+                        cover: album.images?.[0]?.url,
+                        year: album.release_date ? album.release_date.split('-')[0] : 'N/A',
+                        tracksNum: album.total_tracks || 'N/A'
+                    }));
+                    setAlbums(mapped);
+                    setHasMore(mapped.length > 0 && mapped.length < (data.albums?.total || 0));
+                    setHasRequestedOnce(true);
+                    timerRef.current = setTimeout(() => setShowButton(true), Math.max(0, (mapped.length - 1) * 80 + 800));
+                })
+                .catch(error => { if (error.name !== 'AbortError' && requestId === requestIdRef.current) console.error(error); })
+                .finally(() => { if (requestId === requestIdRef.current) setLoading(false); });
+        return () => {
+            controller.abort();
+            loadMoreControllerRef.current?.abort();
+            clearTimeout(timerRef.current);
+        };
     }, [query, token]);
 
-    useEffect(() => {
-        const fetchAlbums = async (isLoadMore = false) => {
-            if (!token) return;
-
-            const currentRequestId = ++requestIdRef.current;
-
-            if (!isLoadMore) {
-                setLoading(true);
-            } else {
-                setLoadingMore(true);
-            }
-    
-            try {
-                let response;
-                const currentOffset = isLoadMore ? offset : 0;
-                
-                if (query) {
-                    response = await fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=album&limit=${limit}&offset=${currentOffset}`, {
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    });
-                } else {
-                    const year = new Date().getFullYear();
-                    response = await fetch(`https://api.spotify.com/v1/search?q=tag%3Anew+year%3A${year}&type=album&limit=${limit}&offset=${currentOffset}`, {
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    });
-                }
-    
-                if (!response.ok) {
-                    const errorMessage = await response.text();
-                    throw new Error(`Erro na API: ${errorMessage}`);
-                }
-                
-                const data = await response.json();
-
-                if (currentRequestId !== requestIdRef.current) return;
-
-                setHasRequestedOnce(true);
-
-                const albumsData = (data.albums?.items || []).filter(album => album !== null && album !== undefined);
-
-                const newAlbums = albumsData.map(album => ({
-                    id: album.id,
-                    title: album.name,
-                    artist: album.artists?.map(artist => artist.name).join(', '),
-                    cover: album.images[0]?.url,
-                    year: album.release_date ? album.release_date.split('-')[0] : 'N/A',
-                    tracksNum: album.total_tracks || 'N/A'
-                }));
-
-                if (isLoadMore) {
-                    setShowButton(false);
-                    setPreviousAlbumsCount(albums.length);
-                    setAlbums(prevAlbums => [...prevAlbums, ...newAlbums]);
-                } else {
-                    setShowButton(false);
-                    setPreviousAlbumsCount(0);
-                    setAlbums(newAlbums);
-                }
-
-                const lastAlbumDelay = (newAlbums.length - 1) * 80;
-                const animationDuration = 800;
-                setTimeout(() => {
-                    setShowButton(true);
-                }, lastAlbumDelay + animationDuration);
-
-                const totalResults = data.albums?.total || 0;
-                const currentTotal = isLoadMore ? albums.length + newAlbums.length : newAlbums.length;
-                setHasMore(currentTotal < totalResults && newAlbums.length === limit);
-                
-            } catch (err) {
-                if (currentRequestId === requestIdRef.current) {
-                    console.error(err);
-                }
-            } finally {
-                if (currentRequestId === requestIdRef.current) {
-                    setLoading(false);
-                    setLoadingMore(false);
-                }
-            }
-        };
-    
-        if (token && (albums.length === 0 || offset === 0)) {
-            fetchAlbums(false);
-        }
-    }, [query, token, offset]);
-
     const loadMoreAlbums = async () => {
-        if (!token || !hasMore || loadingMore) return;
-
-        const newOffset = offset + limit;
-        const currentRequestId = ++requestIdRef.current;
-        setOffset(newOffset);
-
+        if (loading || loadingMore || !hasMore) return;
+        const nextOffset = offset + limit;
+        const requestId = ++requestIdRef.current;
+        const controller = new AbortController();
+        loadMoreControllerRef.current?.abort();
+        loadMoreControllerRef.current = controller;
+        setLoadingMore(true);
+        setShowButton(false);
         try {
-            setLoadingMore(true);
-            let response;
-
-            if (query) {
-                response = await fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=album&limit=${limit}&offset=${newOffset}`, {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                });
-            } else {
-                const year = new Date().getFullYear();
-                response = await fetch(`https://api.spotify.com/v1/search?q=tag%3Anew+year%3A${year}&type=album&limit=${limit}&offset=${newOffset}`, {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                });
-            }
-
-            if (!response.ok) {
-                const errorMessage = await response.text();
-                throw new Error(`Erro na API: ${errorMessage}`);
-            }
-
+            const year = new Date().getFullYear();
+            const searchQuery = query || `tag:new year:${year}`;
+            const response = await fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(searchQuery)}&type=album&limit=${limit}&offset=${nextOffset}`, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal
+            });
+            if (!response.ok) throw new Error(`Spotify search failed (${response.status})`);
             const data = await response.json();
-
-            if (currentRequestId !== requestIdRef.current) return;
-
-            const albumsData = (data.albums?.items || []).filter(album => album !== null && album !== undefined);
-
-            const newAlbums = albumsData.map(album => ({
+            if (requestId !== requestIdRef.current) return;
+            const items = (data.albums?.items || []).filter(Boolean);
+            const mapped = items.map(album => ({
                 id: album.id,
                 title: album.name,
                 artist: album.artists?.map(artist => artist.name).join(', '),
-                cover: album.images[0]?.url,
+                cover: album.images?.[0]?.url,
                 year: album.release_date ? album.release_date.split('-')[0] : 'N/A',
                 tracksNum: album.total_tracks || 'N/A'
             }));
-
-            setShowButton(false);
             setPreviousAlbumsCount(albums.length);
-            setAlbums(prevAlbums => [...prevAlbums, ...newAlbums]);
-
-            const lastAlbumDelay = (newAlbums.length - 1) * 80;
-            const animationDuration = 800;
-            setTimeout(() => {
-                setShowButton(true);
-            }, lastAlbumDelay + animationDuration);
-
-            const totalResults = data.albums?.total || 0;
-            const currentTotal = albums.length + newAlbums.length;
-            setHasMore(currentTotal < totalResults && newAlbums.length === limit);
-
-        } catch (err) {
-            if (currentRequestId === requestIdRef.current) {
-                console.error(err);
-            }
+            setAlbums(previous => {
+                const known = new Set(previous.map(album => album.id));
+                return [...previous, ...mapped.filter(album => !known.has(album.id))];
+            });
+            setOffset(nextOffset);
+            setHasMore(nextOffset + mapped.length < (data.albums?.total || 0) && mapped.length > 0);
+            timerRef.current = setTimeout(() => setShowButton(true), Math.max(0, (mapped.length - 1) * 80 + 800));
+        } catch (error) {
+            if (error.name !== 'AbortError') console.error(error);
         } finally {
-            if (currentRequestId === requestIdRef.current) {
-                setLoadingMore(false);
-            }
+            if (requestId === requestIdRef.current) setLoadingMore(false);
         }
     };
-    
 
     return (
         <>
-            {loading && albums.length === 0 ? (
-                <LoadingDiv/>
-            ) : !loading && albums.length === 0 && hasRequestedOnce ? (
-                <EmptyContainer>
-                    <Empty width={220}/>
-                    <EmptyText>{t('NoResults')}</EmptyText>
-                </EmptyContainer>
-            ) : (
-                <>
-                    <Container>
-                        {albums.map((album, index) => {
-                            const relativeIndex = index >= previousAlbumsCount ? index - previousAlbumsCount : index;
-                            return (
-                                <Album 
-                                    key={album.id} 
-                                    onClick={() => onclick(album.id)} 
-                                    cover={album.cover} 
-                                    title={album.title} 
-                                    artist={album.artist} 
-                                    tracksNum={album.tracksNum}
-                                    year={album.year}
-                                    id={album.id}
-                                    animationDelay={relativeIndex * 80}
-                                />
-                            );
-                        })}
-                    </Container>
-                    {hasMore && (
-                        <PaginationContainer $visible={showButton}>
-                            <LoadMoreButton 
-                                onClick={loadMoreAlbums} 
-                                disabled={loadingMore}
-                            >
-                                {loadingMore ? t("LoadingMore") : t("LoadMore")}
-                            </LoadMoreButton>
-                        </PaginationContainer>
-                    )}
-                </>
-            )}
+            {loading && albums.length === 0 ? <LoadingDiv /> : !loading && albums.length === 0 && hasRequestedOnce ? (
+                <EmptyContainer><Empty width={220} /><EmptyText>{t('NoResults')}</EmptyText></EmptyContainer>
+            ) : <>
+                <Container>{albums.map((album, index) => <Album key={album.id} onClick={() => onclick(album.id)} cover={album.cover} title={album.title} artist={album.artist} tracksNum={album.tracksNum} year={album.year} id={album.id} animationDelay={(index >= previousAlbumsCount ? index - previousAlbumsCount : index) * 80} />)}</Container>
+                {hasMore && <PaginationContainer $visible={showButton}><LoadMoreButton onClick={loadMoreAlbums} disabled={loadingMore}>{loadingMore ? t('LoadingMore') : t('LoadMore')}</LoadMoreButton></PaginationContainer>}
+            </>}
         </>
     );
 }

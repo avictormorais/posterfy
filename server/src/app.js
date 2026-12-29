@@ -19,10 +19,16 @@ import printReadyRoutes from './routes/printReady.js'
 import stripeWebhookRoutes from './routes/stripeWebhook.js'
 import { swaggerSpec } from './config/swagger.js'
 import { globalLimiter, authLimiter } from './middlewares/rateLimiter.js'
+import MongoSessionStore from './utils/mongoSessionStore.js'
 
 const app = express()
 
-mongoose.connect(process.env.MONGO_URI).then(() => console.log('MongoDB connected'))
+const trustedProxy = process.env.TRUST_PROXY?.trim()
+if (trustedProxy) {
+  app.set('trust proxy', /^\d+$/.test(trustedProxy)
+    ? Number(trustedProxy)
+    : trustedProxy.split(',').map(value => value.trim()).filter(Boolean))
+}
 
 app.use(cors({
   origin: function (origin, callback) {
@@ -58,6 +64,7 @@ if (!process.env.SESSION_SECRET) {
 
 app.use(session({
   secret: process.env.SESSION_SECRET,
+  store: new MongoSessionStore({ ttl: 24 * 60 * 60 }),
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -118,7 +125,16 @@ app.use((req, res) => {
 
 const PORT = process.env.PORT || 5000
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`)
-  console.log(`API docs: http://localhost:${PORT}/docs`)
+const startServer = async () => {
+  await mongoose.connect(process.env.MONGO_URI)
+  console.log('MongoDB connected')
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`)
+    console.log(`API docs: http://localhost:${PORT}/docs`)
+  })
+}
+
+startServer().catch(error => {
+  console.error('MongoDB connection failed', error.message)
+  process.exitCode = 1
 })

@@ -1,4 +1,3 @@
-/* eslint-disable react-hooks/rules-of-hooks */
 /* eslint-disable react/prop-types */
 import styled, { css, keyframes } from "styled-components";
 import { IoArrowBack, IoCheckmark, IoImageOutline, IoSparklesOutline, IoTrashOutline } from "react-icons/io5";
@@ -75,6 +74,22 @@ const RUNTIME_DEFAULTS = new Set([
     'Duración',
     '时长',
 ]);
+
+function PaletteColorApplier({ data, isLoadedFromJson, hasModelBackgroundColor, hasModelTextColor, hasModelColor1, hasModelColor2, hasModelColor3, setbackgroundColor, setTextColor, setcolor1, setcolor2, setcolor3, handleApplyClick }) {
+    const applyRef = useRef(handleApplyClick);
+    useEffect(() => { applyRef.current = handleApplyClick; }, [handleApplyClick]);
+    useEffect(() => {
+        if (!data || data.length === 0 || isLoadedFromJson) return;
+        let changed = false;
+        if (!hasModelBackgroundColor && data[0]) { setbackgroundColor(data[0]); changed = true; }
+        if (!hasModelTextColor && data[1]) { setTextColor(data[1]); changed = true; }
+        if (!hasModelColor1 && data[2]) { setcolor1(data[2]); changed = true; }
+        if (!hasModelColor2 && data[3]) { setcolor2(data[3]); changed = true; }
+        if (!hasModelColor3 && data[4]) { setcolor3(data[4]); changed = true; }
+        if (changed) applyRef.current();
+    }, [data, isLoadedFromJson, hasModelBackgroundColor, hasModelTextColor, hasModelColor1, hasModelColor2, hasModelColor3, setbackgroundColor, setTextColor, setcolor1, setcolor2, setcolor3]);
+    return null;
+}
 
 const LOCALE_MAP = { en: 'en-US', pt: 'pt-BR', es: 'es-ES', zh: 'zh-CN' };
 const DATE_FMT   = { day: 'numeric', month: 'short', year: 'numeric' };
@@ -2041,6 +2056,16 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
 
     const [image, setImage] = useState(null);
     const [exportImage, setExportImage] = useState(null);
+    const imageUrlRef = useRef(null);
+    const exportImageUrlRef = useRef(null);
+    const revokeBlobUrl = (url) => {
+        if (typeof url === 'string' && url.startsWith('blob:')) URL.revokeObjectURL(url);
+    };
+
+    useEffect(() => () => {
+        revokeBlobUrl(imageUrlRef.current);
+        revokeBlobUrl(exportImageUrlRef.current);
+    }, []);
     const [exportMode, setExportMode] = useState(null);
     const [generatePoster, setGeneratePoster] = useState(false);
     const [generateExport, setGenerateExport] = useState(false);
@@ -2070,6 +2095,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         trackPosterPreview(albumName, artistsName);
         
         setTimeout(() => {
+            revokeBlobUrl(imageUrlRef.current);
+            imageUrlRef.current = imageUrl;
             setImage(imageUrl);
             setLoadingVisible(false);
             setTimeout(() => {
@@ -2098,6 +2125,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
     }, [image, previewVisible, onPreviewReady, onPreviewError]);
 
     const handleExportReady = (imageUrl) => {
+        revokeBlobUrl(exportImageUrlRef.current);
+        exportImageUrlRef.current = imageUrl;
         setExportImage(imageUrl);
         setGenerateExport(false);
     };
@@ -2140,6 +2169,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                     link.href = exportImage;
                     link.download = `Posterfy - ${albumName}.png`;
                     link.click();
+                    revokeBlobUrl(exportImage);
+                    exportImageUrlRef.current = null;
                     trackCompletedDownload('png');
                 } catch {
                     setExportError(t('PRINT_READY_ExportFailed'));
@@ -2154,8 +2185,10 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                             format: 'a4',
                             compress: true
                         });
-                        pdf.addImage(exportImage, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+                        pdf.addImage(img, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
                         pdf.save(`Posterfy - ${albumName}.pdf`);
+                        revokeBlobUrl(exportImage);
+                        exportImageUrlRef.current = null;
                         trackCompletedDownload('pdf');
                     } catch {
                         setExportError(t('PRINT_READY_ExportFailed'));
@@ -2173,6 +2206,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                     ctx.fillStyle = '#FFFFFF';
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.drawImage(img, 0, 0);
+                    revokeBlobUrl(exportImage);
+                    exportImageUrlRef.current = null;
                     canvas.toBlob((blob) => {
                         if (!blob) {
                             setExportError(t('PRINT_READY_ExportFailed'));
@@ -2526,8 +2561,9 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         setIsPrintReadyUnlocked(true);
                         setUnlockChecked(true);
                         setCheckoutNotice('');
-                        if (result.paymentConfirmed && !resumeFlow.checkout?.purchaseTracked) {
-                            trackPrintReadyPurchase({
+                        let purchaseTracked = Boolean(resumeFlow.checkout?.purchaseTracked);
+                        if (result.paymentConfirmed && !purchaseTracked) {
+                            purchaseTracked = trackPrintReadyPurchase({
                                 paymentId: result.paymentId,
                                 albumId: albumID,
                                 value: result.amount / 100,
@@ -2540,9 +2576,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         }
                         updatePendingFlow(resumeFlow.flowId, {
                             checkout: {
-                                purchaseTracked: Boolean(
-                                    resumeFlow.checkout?.purchaseTracked || result.paymentConfirmed
-                                ),
+                                purchaseTracked,
                                 entitlementTracked: true,
                             }
                         });
@@ -2867,27 +2901,20 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
             try {
                 const clientId = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
                 const clientSecret = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
-    
-                const tokenResponse = await fetch("https://accounts.spotify.com/api/token", {
-                    method: "POST",
+                const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
+                    method: 'POST',
                     headers: {
                         Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
-                        "Content-Type": "application/x-www-form-urlencoded",
+                        'Content-Type': 'application/x-www-form-urlencoded'
                     },
-                    body: new URLSearchParams({
-                        grant_type: "client_credentials",
-                    }),
+                    body: 'grant_type=client_credentials'
                 });
-    
+                if (!tokenResponse.ok) throw new Error('Spotify token request failed');
                 const tokenData = await tokenResponse.json();
-                const accessToken = tokenData.access_token;
-    
-                const albumResponse = await fetch(`https://api.spotify.com/v1/albums/${albumID}`, {
-                    headers: {
-                        Authorization: `Bearer ${accessToken}`,
-                    },
+                const albumResponse = await fetch(`https://api.spotify.com/v1/albums/${encodeURIComponent(albumID)}`, {
+                    headers: { Authorization: `Bearer ${tokenData.access_token}` }
                 });
-    
+                if (!albumResponse.ok) throw new Error('Spotify album request failed');
                 const albumData = await albumResponse.json();
                 const formattedArtistsName = albumData.artists.map((artist) => artist.name).join(", ");
                 setAlbumName(albumData.name);
@@ -3062,45 +3089,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                 <Container ref={ref}>
                 <Palette src={albumCover} crossOrigin="anonymous" format="hex" colorCount={5}>
                     {({ data }) => {
-                        useEffect(() => {
-                            if (!data || data.length === 0 || isLoadedFromJson) return;
-
-                            let changed = false;
-
-                            if (!hasModelBackgroundColor && data[0]) {
-                                setbackgroundColor(data[0]);
-                                changed = true;
-                            }
-                            if (!hasModelTextColor && data[1]) {
-                                setTextColor(data[1]);
-                                changed = true;
-                            }
-                            if (!hasModelColor1 && data[2]) {
-                                setcolor1(data[2]);
-                                changed = true;
-                            }
-                            if (!hasModelColor2 && data[3]) {
-                                setcolor2(data[3]);
-                                changed = true;
-                            }
-                            if (!hasModelColor3 && data[4]) {
-                                setcolor3(data[4]);
-                                changed = true;
-                            }
-
-                            if (changed) {
-                                handleApplyClick();
-                            }
-                        }, [
-                            data,
-                            isLoadedFromJson,
-                            hasModelBackgroundColor,
-                            hasModelTextColor,
-                            hasModelColor1,
-                            hasModelColor2,
-                            hasModelColor3
-                        ]);
-                        return null;
+                        return <PaletteColorApplier data={data} isLoadedFromJson={isLoadedFromJson} hasModelBackgroundColor={hasModelBackgroundColor} hasModelTextColor={hasModelTextColor} hasModelColor1={hasModelColor1} hasModelColor2={hasModelColor2} hasModelColor3={hasModelColor3} setbackgroundColor={setbackgroundColor} setTextColor={setTextColor} setcolor1={setcolor1} setcolor2={setcolor2} setcolor3={setcolor3} handleApplyClick={handleApplyClick} />;
                     }}
                 </Palette>
                     <DivBack onClick={() => handleClickBack(posterData)}>

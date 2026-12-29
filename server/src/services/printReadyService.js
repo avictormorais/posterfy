@@ -345,11 +345,16 @@ export const requestPurchaseReceiptOnce = async (payment) => {
 const fulfillSession = async (sessionId, eventId) => {
   const { payment, session } = await verifyPaidSession(sessionId)
   if (session.payment_status !== 'paid') return payment
+  if (payment.lastStripeEventId === eventId && payment.fulfilledAt) return payment
 
   const paymentIntentId = sessionPaymentIntentId(session)
   const chargeId = sessionChargeId(session)
   const userExists = payment.userId && await User.exists({ _id: payment.userId, status: 'active' })
 
+  await Payment.updateOne(
+    { _id: payment._id, paymentStatus: { $nin: ['partially_refunded', 'refunded'] } },
+    { $set: { paymentStatus: 'paid' } }
+  )
   if (userExists && !payment.fulfilledAt) {
     await PrintUnlock.findOneAndUpdate(
       {
@@ -369,11 +374,6 @@ const fulfillSession = async (sessionId, eventId) => {
       { upsert: true }
     )
   }
-
-  await Payment.updateOne(
-    { _id: payment._id, paymentStatus: { $nin: ['partially_refunded', 'refunded'] } },
-    { $set: { paymentStatus: 'paid' } }
-  )
   await Payment.updateOne(
     { _id: payment._id },
     {
@@ -597,7 +597,19 @@ class PrintReadyService {
       return { status: 'checkout', sessionId: payment.stripeCheckoutSessionId, url: payment.stripeCheckoutUrl }
     }
 
-    const { successUrl, cancelUrl } = checkoutUrls({ returnPath, flowId })
+    if (!payment.checkoutFlowId) {
+      const claimed = await Payment.findOneAndUpdate(
+        { _id: payment._id, checkoutFlowId: null },
+        { $set: { checkoutFlowId: flowId } },
+        { new: true }
+      ).select('+stripeCheckoutUrl')
+      payment = claimed || await Payment.findById(payment._id).select('+stripeCheckoutUrl')
+    }
+    if (payment?.stripeCheckoutSessionId && payment.stripeCheckoutUrl) {
+      return { status: 'checkout', sessionId: payment.stripeCheckoutSessionId, url: payment.stripeCheckoutUrl }
+    }
+
+    const { successUrl, cancelUrl } = checkoutUrls({ returnPath, flowId: payment.checkoutFlowId || flowId })
     const stripe = getStripe()
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -635,14 +647,14 @@ class PrintReadyService {
     const payment = await Payment.findOne({ stripeCheckoutSessionId: sessionId, userId }).lean()
     if (!payment) throw serviceError('Checkout not found', 404, 'CHECKOUT_NOT_FOUND')
     const unlock = await getUnlock(userId, payment.album.providerAlbumId).lean()
+    const paymentConfirmed = isConfirmedPaymentStatus(payment.paymentStatus)
 
     let status = 'confirming'
-    if (unlock?.active) status = 'unlocked'
+    if (unlock?.active && paymentConfirmed) status = 'unlocked'
     else if (unlock && !unlock.active) status = 'revoked'
     else if (payment.checkoutStatus === 'expired') status = 'expired'
     else if (payment.paymentStatus === 'failed' || payment.checkoutStatus === 'failed') status = 'failed'
 
-    const paymentConfirmed = isConfirmedPaymentStatus(payment.paymentStatus)
     const purchaseNumber = status === 'unlocked' && paymentConfirmed
       ? await Payment.countDocuments({ userId, fulfilledAt: { $ne: null } })
       : null

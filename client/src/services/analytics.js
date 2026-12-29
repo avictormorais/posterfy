@@ -146,17 +146,17 @@ export const trackPrintReadyConfirmationTimeout = (albumId) => {
 };
 
 export const trackPrintReadyPurchase = ({ paymentId, albumId, value, currency, purchaseNumber }) => {
-  if (typeof window.gtag !== 'undefined') {
-    window.gtag('event', 'purchase', {
-      transaction_id: paymentId,
-      value,
-      currency: currency?.toUpperCase(),
-      album_id: albumId,
-      purchase_number: purchaseNumber,
-      repeat_buyer: purchaseNumber > 1,
-      print_ready_flow_version: PRINT_READY_FLOW_VERSION,
-    });
-  }
+  if (typeof window.gtag === 'undefined') return false;
+  window.gtag('event', 'purchase', {
+    transaction_id: paymentId,
+    value,
+    currency: currency?.toUpperCase(),
+    album_id: albumId,
+    purchase_number: purchaseNumber,
+    repeat_buyer: purchaseNumber > 1,
+    print_ready_flow_version: PRINT_READY_FLOW_VERSION,
+  });
+  return true;
 };
 
 export const trackPrintReadyEntitlementConfirmed = (albumId) => {

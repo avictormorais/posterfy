@@ -761,6 +761,7 @@ export default function Profile() {
     const latestQuery = useRef(queryKey);
     latestQuery.current = queryKey;
     const myRequest = useRef(0);
+    const profileRequest = useRef(0);
     const searchMounted = useRef(false);
     const [copied, setCopied] = useState(false);
     const [shareFallback, setShareFallback] = useState(false);
@@ -788,14 +789,20 @@ export default function Profile() {
         if (!routeUsername || loading) return;
 
         setProfileError(false);
+        setFeaturedPoster(null);
+        setPinnedPosterId(null);
+        const request = ++profileRequest.current;
+        const isCurrentProfile = () => request === profileRequest.current;
 
         if (isOwner) {
             // Owner visiting their own profile: use private endpoint for full data
             trackProfileView(routeUsername, true);
             apiService.getUserProfile().then(d => {
+                if (!isCurrentProfile()) return;
                 setUserProfile(d.user);
                 if (d.user?.pinnedPosterId) setPinnedPosterId(d.user.pinnedPosterId);
             }).catch(() => {
+                if (!isCurrentProfile()) return;
                 setProfileError(true);
                 // Fallback to AuthContext user data so the profile shell still renders
                 if (user) {
@@ -816,6 +823,7 @@ export default function Profile() {
             // Public profile: fetch via community endpoint
             apiService.getUserPublicProfile(routeUsername, { page: 1, limit: 12 })
                 .then(d => {
+                    if (!isCurrentProfile()) return;
                     trackProfileView(routeUsername, false);
                     setUserProfile({
                         name: d.user.name,
@@ -842,6 +850,7 @@ export default function Profile() {
                     setProfileNotFound(false);
                 })
                 .catch(err => {
+                    if (!isCurrentProfile()) return;
                     if (err.status === 404) setProfileNotFound(true);
                     else setProfileError(true);
                 });
