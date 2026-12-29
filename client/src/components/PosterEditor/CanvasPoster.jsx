@@ -55,11 +55,15 @@ const CanvasPoster = forwardRef(({ onImageReady, onError, posterData, generatePo
             const imageQuality = isThumbnail ? 0.7 : 1.0;
 
             try {
-                const imageUrl = sourceCanvas.toDataURL(imageFormat, imageQuality);
-                onImageReadyRef.current(imageUrl);
-            } catch (error) {
-                onErrorRef.current?.(error);
-            }
+                sourceCanvas.toBlob((blob) => {
+                    if (!blob) {
+                        onErrorRef.current?.(new Error('Unable to encode poster'));
+                        return;
+                    }
+                    if (!isCurrent()) return;
+                    onImageReadyRef.current(URL.createObjectURL(blob));
+                }, imageFormat, imageQuality);
+            } catch (error) { onErrorRef.current?.(error); }
         };
 
         const generatePosterContent = async () => {

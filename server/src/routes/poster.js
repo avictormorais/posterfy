@@ -10,10 +10,12 @@ const router = express.Router()
 const posterIdParam = param('id').isMongoId().withMessage('Invalid poster ID')
 
 const createPosterRules = [
-  body('spotifyAlbumId').isString().trim().notEmpty().withMessage('spotifyAlbumId is required'),
+  body('spotifyAlbumId').matches(/^[A-Za-z0-9]{22}$/).withMessage('Invalid Spotify album ID'),
   body('albumName').isString().trim().notEmpty().withMessage('albumName is required').isLength({ max: 200 }),
   body('artistsName').isString().trim().notEmpty().withMessage('artistsName is required').isLength({ max: 200 }),
   body('releaseDate').optional().isString().isLength({ max: 50 }),
+  body('albumNameOriginal').optional().isString().trim().isLength({ max: 200 }),
+  body('artistsNameOriginal').optional().isString().trim().isLength({ max: 500 }),
   body('albumMetadata').optional().isObject().withMessage('albumMetadata must be an object'),
   body('posterJson').isObject().withMessage('posterJson must be an object'),
   body('visibility').optional().isIn(['public', 'private']).withMessage('Invalid visibility value')
@@ -135,7 +137,12 @@ router.put('/:id/visibility', authenticateToken, updateVisibilityRules, PosterCo
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.patch('/:id', authenticateToken, [posterIdParam, body('posterJson').notEmpty().isObject()], PosterController.updatePosterJson)
+router.patch('/:id', authenticateToken, [
+  posterIdParam,
+  body('posterJson').notEmpty().isObject(),
+  body('albumName').optional().isString().trim().isLength({ min: 1, max: 200 }),
+  body('artistsName').optional().isString().trim().isLength({ min: 1, max: 500 })
+], PosterController.updatePosterJson)
 
 /**
  * @openapi

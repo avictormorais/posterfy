@@ -1,9 +1,7 @@
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 
 const normalizeIp = (req) => {
-  const forwarded = req.headers['x-forwarded-for']
-  const raw = forwarded ? forwarded.split(',')[0].trim() : (req.ip || '')
-  return ipKeyGenerator(raw.replace(/^::ffff:/, ''))
+  return ipKeyGenerator(req.ip || req.socket?.remoteAddress || '')
 }
 
 const createLimiter = (windowMs, max, message) =>

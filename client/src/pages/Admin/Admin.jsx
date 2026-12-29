@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
-import { IoBarChart, IoPeople, IoImage, IoDocumentText, IoHeart, IoTrophy, IoCard } from 'react-icons/io5'
+import { IoBarChart, IoPeople, IoImage, IoDocumentText, IoHeart, IoTrophy, IoCard, IoMail } from 'react-icons/io5'
 import OverviewTab from './tabs/OverviewTab'
 import UsersTab from './tabs/UsersTab'
 import PostersTab from './tabs/PostersTab'
@@ -11,8 +11,9 @@ import LogsTab from './tabs/LogsTab'
 import HealthTab from './tabs/HealthTab'
 import TopsTab from './tabs/TopsTab'
 import CommerceTab from './tabs/CommerceTab'
+import SupportTab from './tabs/SupportTab'
 
-const TABS = ['Overview', 'Tops', 'Users', 'Posters', 'Commerce', 'Logs'] // 'Health'
+const TABS = ['Overview', 'Tops', 'Users', 'Posters', 'Commerce', 'Support', 'Logs'] // 'Health'
 
 const TAB_ICONS = {
   Overview: IoBarChart,
@@ -20,6 +21,7 @@ const TAB_ICONS = {
   Users: IoPeople,
   Posters: IoImage,
   Commerce: IoCard,
+  Support: IoMail,
   Logs: IoDocumentText,
   Health: IoHeart,
 }
@@ -36,6 +38,10 @@ const Container = styled.div`
     margin-top: 60px;
     min-height: calc(100dvh - 60px);
   }
+
+    @media (max-width: 640px) {
+        margin-top: 72px;
+    }
 `
 
 const Sidebar = styled.nav`
@@ -65,6 +71,10 @@ const Sidebar = styled.nav`
     border-bottom: 1px solid var(--borderColor);
     overflow-x: auto;
   }
+
+    @media (max-width: 640px) {
+        top: 72px;
+    }
 `
 
 const SidebarHeader = styled.div`
@@ -197,6 +207,11 @@ const TabButton = styled.button`
       border-bottom: 2px solid var(--AccentColor);
     `}
   }
+
+    @media (max-width: 640px) {
+        min-width: 48px;
+        min-height: 48px;
+    }
 `
 
 const TabLabel = styled.span`
@@ -247,6 +262,11 @@ const Main = styled.main`
     padding: 16px 12px;
     min-height: auto;
   }
+
+    @media (max-width: 900px) {
+        min-width: 0;
+        box-sizing: border-box;
+    }
 `
 
 export default function Admin() {
@@ -288,6 +308,7 @@ export default function Admin() {
         {activeTab === 'Users' && <UsersTab />}
         {activeTab === 'Posters' && <PostersTab />}
         {activeTab === 'Commerce' && <CommerceTab />}
+        {activeTab === 'Support' && <SupportTab />}
         {activeTab === 'Logs' && <LogsTab />}
         {activeTab === 'Health' && <HealthTab />}
       </Main>

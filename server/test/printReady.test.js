@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 
 import Payment from '../src/models/payment.js'
 import PrintUnlock from '../src/models/printUnlock.js'
+import PrintReadyAccountGrant from '../src/models/printReadyAccountGrant.js'
 import {
   createPolicyAcceptance,
   getPublicPolicyInfo,
@@ -29,7 +30,8 @@ const album = {
 test('accepts only Spotify album IDs and local return paths', () => {
   assert.equal(isSpotifyAlbumId(album.providerAlbumId), true)
   assert.equal(isSpotifyAlbumId('not an album id'), false)
-  assert.equal(sanitizeReturnPath('/p/507f1f77bcf86cd799439011'), '/p/507f1f77bcf86cd799439011')
+  assert.equal(sanitizeReturnPath('/p/507f1f77bcf86cd799439011'), '/p/507f1f77bcf86cd799439011/')
+  assert.equal(sanitizeReturnPath('/p/507f1f77bcf86cd799439011/'), '/p/507f1f77bcf86cd799439011/')
   assert.equal(sanitizeReturnPath('https://attacker.example'), '/')
   assert.equal(sanitizeReturnPath('//attacker.example'), '/')
 })
@@ -40,8 +42,11 @@ test('classifies only supported free and Print-Ready export combinations', () =>
   assert.equal(getExportTier('png', 1.5), 'print_ready')
   assert.equal(getExportTier('pdf', 1), 'print_ready')
   assert.equal(getExportTier('pdf', 1.5), 'print_ready')
-  assert.equal(getExportTier('jpg', 1), null)
-  assert.equal(getExportTier('png', 0.6), null)
+  assert.equal(getExportTier('jpg', 1), 'print_ready')
+  assert.equal(getExportTier('jpg', 1.5), 'print_ready')
+  assert.equal(getExportTier('png', 0.6), 'print_ready')
+  assert.equal(getExportTier('pdf', 0.6), 'print_ready')
+  assert.equal(getExportTier('webp', 1), null)
 })
 
 test('authorizes exports with the correct paywall and watermark policy', () => {
@@ -92,6 +97,22 @@ test('authorizes exports with the correct paywall and watermark policy', () => {
     }).reason,
     'revoked'
   )
+  assert.deepEqual(
+    buildExportAccessDecision({
+      offer: enabledOffer,
+      tier: 'print_ready',
+      userId: 'user-id',
+      accountGrant: { active: true }
+    }),
+    {
+      authorized: true,
+      paywallEnabled: true,
+      tier: 'print_ready',
+      reason: 'account_grant',
+      watermarks: { top: false, pattern: false },
+      offer: enabledOffer
+    }
+  )
 })
 
 test('maps Stripe refund totals without coupling them to unlock state', () => {
@@ -133,10 +154,18 @@ test('payment and unlock documents validate the portable album identity', () => 
     policyAcceptance: createPolicyAcceptance(new Date('2026-08-26T12:00:00.000Z'))
   })
   const unlock = new PrintUnlock({ userId, album, source: 'payment', paymentId: payment._id })
+  const accountGrant = new PrintReadyAccountGrant({
+    userId,
+    grantedBy: new mongoose.Types.ObjectId(),
+    grantReason: 'Internal QA account'
+  })
 
   assert.equal(payment.validateSync(), undefined)
   assert.equal(unlock.validateSync(), undefined)
+  assert.equal(accountGrant.validateSync(), undefined)
   assert.equal(unlock.active, true)
+  assert.equal(accountGrant.active, true)
+  assert.equal(accountGrant.scope, 'all_albums')
   assert.equal(payment.currency, 'usd')
   assert.deepEqual(payment.policyAcceptance.toObject(), {
     ...POLICY_VERSIONS,
@@ -158,6 +187,7 @@ test('publishes and records the same immutable policy versions', () => {
 test('schemas enforce the database uniqueness used for duplicate protection', () => {
   const paymentIndexes = Payment.schema.indexes()
   const unlockIndexes = PrintUnlock.schema.indexes()
+  const accountGrantIndexes = PrintReadyAccountGrant.schema.indexes()
 
   assert.ok(paymentIndexes.some(([keys, options]) => (
     keys.userId === 1 && keys['album.providerAlbumId'] === 1 && options.unique === true
@@ -167,5 +197,8 @@ test('schemas enforce the database uniqueness used for duplicate protection', ()
   )))
   assert.ok(unlockIndexes.some(([keys, options]) => (
     keys.userId === 1 && keys['album.providerAlbumId'] === 1 && options.unique === true
+  )))
+  assert.ok(accountGrantIndexes.some(([keys, options]) => (
+    keys.userId === 1 && options.unique === true
   )))
 })

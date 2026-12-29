@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import Icon from '../svgs/icon'
 import { useTheme } from '../../contexts/ThemeContext'
+import ThemeSelector from '../Navbar/ThemeSelector'
 
 const Container = styled.footer`
   width: 100%;
@@ -16,7 +17,7 @@ const Container = styled.footer`
 `
 
 const Content = styled.div`
-  width: min(1200px, calc(100% - 48px));
+  width: min(1240px, calc(100% - 48px));
   margin: 0 auto;
   padding: 64px 0 30px;
 `
@@ -95,6 +96,11 @@ const LinkGroup = styled.nav`
     color: var(--AccentColor);
     opacity: 1;
   }
+
+    @media (max-width: 768px) {
+        gap: 4px;
+        a { display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+    }
 `
 
 const Bottom = styled.div`
@@ -107,13 +113,30 @@ const Bottom = styled.div`
   color: var(--textSecondary);
   font-size: 0.84rem;
   font-weight: bold;
-  opacity: 0.5;
 
-  p { margin: 0; }
+  p {
+    margin: 0;
+    opacity: 0.5;
+  }
 
   @media (max-width: 640px) {
     align-items: flex-start;
     flex-direction: column;
+  }
+`
+
+const FooterControls = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 18px;
+
+  p {
+    opacity: 0.5;
+  }
+
+  @media (max-width: 640px) {
+    width: 100%;
+    justify-content: space-between;
   }
 `
 
@@ -143,23 +166,26 @@ function Footer() {
             <div>
               <Link to="/#poster-generator">{t('startCreating')}</Link>
               <Link to="/#community">{t('Community')}</Link>
-              <Link to="/support">{t('FooterSupport')}</Link>
+              <Link to="/support/">{t('FooterSupport')}</Link>
             </div>
           </LinkGroup>
 
           <LinkGroup aria-labelledby="footer-legal-heading">
             <h2 id="footer-legal-heading">{t('FooterPolicies')}</h2>
             <div>
-              <Link to="/terms">{t('FooterTerms')}</Link>
-              <Link to="/privacy">{t('FooterPrivacy')}</Link>
-              <Link to="/refund">{t('FooterRefund')}</Link>
+              <Link to="/terms/">{t('FooterTerms')}</Link>
+              <Link to="/privacy/">{t('FooterPrivacy')}</Link>
+              <Link to="/refund/">{t('FooterRefund')}</Link>
             </div>
           </LinkGroup>
         </Grid>
 
         <Bottom>
           <p>© {currentYear} Posterfy. {t('AllRights', 'All rights reserved.')}</p>
-          <p>{t('FooterIndependent')}</p>
+          <FooterControls>
+            <p>{t('FooterIndependent')}</p>
+            <ThemeSelector />
+          </FooterControls>
         </Bottom>
       </Content>
     </Container>

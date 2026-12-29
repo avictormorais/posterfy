@@ -31,6 +31,8 @@ class PosterController {
   }
 
   async getById(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
     try {
       const isAdmin = req.user?.permissions?.includes('admin') || false
       const poster = await PosterService.findById(req.params.id, req.user?.id || null, isAdmin)
@@ -92,7 +94,9 @@ class PosterController {
         req.user.id,
         req.user.id,
         parseInt(page),
-        parseInt(limit)
+        parseInt(limit),
+        false,
+        { q: req.query.q, visibility: req.query.visibility }
       )
       res.json(result)
     } catch (error) {

@@ -1,6 +1,19 @@
 import User from '../models/user.js'
+import emailService from './emailService.js'
+
+const requestWelcomeEmail = async (user) => {
+  if (!user.email || user.email.endsWith('@spotify.temp')) return
+  try {
+    await emailService.sendWelcomeEmail(user)
+  } catch (error) {
+    console.error('Welcome email failed', { userId: String(user._id), error: error.message })
+  }
+}
 
 class UserService {
+  async revokeAllTokens(userId) {
+    return User.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } })
+  }
   async generateUsername(name) {
     const base = name.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 20)
     let username = base
@@ -52,6 +65,7 @@ class UserService {
     })
 
     await user.save()
+    await requestWelcomeEmail(user)
     return user
   }
 
@@ -84,6 +98,7 @@ class UserService {
     })
 
     await user.save()
+    await requestWelcomeEmail(user)
     return user
   }
 

@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import styled, { keyframes } from "styled-components";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../contexts/AuthContext";
 import { trackCommunityPosterOpenInEditor } from "../../services/analytics";
@@ -49,6 +49,10 @@ const Card = styled.div`
     &:hover {
         transform: translateY(-2px);
         box-shadow: 0 0px 15px ${({ $bg }) => $bg ? $bg + '99' : 'rgba(0,0,0,0.2)'};
+    }
+
+    @media (max-width: 768px) {
+        min-width: 0;
     }
 `;
 
@@ -131,6 +135,10 @@ const Overlay = styled.div`
     ${Card}:hover & {
         opacity: 1;
     }
+
+    @media (max-width: 768px) {
+        opacity: 1;
+    }
 `;
 
 const FavoriteBtn = styled.button`
@@ -162,6 +170,12 @@ const FavoriteBtn = styled.button`
     }
 
     &:active { transform: scale(0.95); }
+
+    @media (max-width: 768px) {
+        opacity: 1;
+        width: 44px;
+        height: 44px;
+    }
 `;
 
 const PinBtn = styled.button`
@@ -190,6 +204,12 @@ const PinBtn = styled.button`
 
     &:hover { transform: scale(1.15); }
     &:active { transform: scale(0.95); }
+
+    @media (max-width: 768px) {
+        opacity: 1;
+        width: 44px;
+        height: 44px;
+    }
 `;
 
 const OverlayBtn = styled.button`
@@ -210,6 +230,10 @@ const OverlayBtn = styled.button`
     &:hover {
         background: rgba(255, 255, 255, 0.26);
     }
+
+    @media (max-width: 768px) {
+        min-height: 44px;
+    }
 `;
 
 const Info = styled.div`
@@ -220,7 +244,7 @@ const Info = styled.div`
     min-width: 0;
 `;
 
-const AlbumName = styled.p`
+const AlbumName = styled(Link)`
     font-size: 1em;
     font-weight: 700;
     margin: 0;
@@ -228,6 +252,16 @@ const AlbumName = styled.p`
     overflow: hidden;
     text-overflow: ellipsis;
     color: ${({ $color }) => $color || 'var(--textColor)'};
+    text-decoration: none;
+
+    @media (max-width: 768px) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
 `;
 
 const ArtistName = styled.p`
@@ -238,6 +272,15 @@ const ArtistName = styled.p`
     overflow: hidden;
     text-overflow: ellipsis;
     color: ${({ $color }) => $color || 'var(--textColor)'};
+
+    @media (max-width: 768px) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
 `;
 
 const Divider = styled.hr`
@@ -251,6 +294,15 @@ const AuthorRow = styled.div`
     align-items: center;
     gap: 8px;
     min-width: 0;
+`;
+
+const AuthorLink = styled(Link)`
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
 `;
 
 const AvatarWrap = styled.div`
@@ -302,6 +354,10 @@ const StatsRow = styled.div`
     display: flex;
     gap: 12px;
     margin-top: 5px;
+
+    @media (max-width: 768px) {
+        flex-wrap: wrap;
+    }
 `;
 
 const Stat = styled.span`
@@ -343,6 +399,10 @@ const CardActionBtn = styled.button`
     &:hover {
         transform: scale(1.025);
         background-color: ${({ $accentColor }) => $accentColor || '#fff'};;
+    }
+
+    @media (max-width: 768px) {
+        min-height: 44px;
     }
 `;
 
@@ -404,6 +464,10 @@ const CtxItem = styled.button`
     }
 
     svg { font-size: 1.1em; flex-shrink: 0; opacity: 0.7; }
+
+    @media (max-width: 768px) {
+        min-height: 44px;
+    }
 `;
 
 const CtxDivider = styled.div`
@@ -476,7 +540,7 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
         setThumbnailUrl(url);
     }, []);
 
-    const handleCardClick = () => navigate(`/p/${poster._id}`);
+    const handleCardClick = () => navigate(`/p/${poster._id}/`);
 
     const handleFavorite = async (e) => {
         e.stopPropagation();
@@ -497,7 +561,7 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
         e.stopPropagation();
         apiService.registerEdit(poster._id).catch(() => {});
         trackCommunityPosterOpenInEditor(poster._id, poster.albumName, poster.artistsName);
-        navigate(`/p/${poster._id}`);
+        navigate(`/p/${poster._id}/`);
     };
 
     useEffect(() => {
@@ -521,7 +585,8 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
         e.preventDefault();
         e.stopPropagation();
         const menuW = 240;
-        const menuH = isAdmin ? 340 : 220;
+        const hasSpotifyAlbumId = typeof poster.spotifyAlbumId === 'string' && poster.spotifyAlbumId.trim();
+        const menuH = (isAdmin ? 340 : 220) + (hasSpotifyAlbumId ? 40 : 0);
         const x = e.clientX + menuW > window.innerWidth  ? e.clientX - menuW : e.clientX;
         const y = e.clientY + menuH > window.innerHeight ? e.clientY - menuH : e.clientY;
         setCtxMenu({ x, y });
@@ -560,6 +625,7 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
     const author   = poster.authorId;
     const pj       = poster.posterJson || {};
     const badgeInfo = author ? getBadgeInfo(author.badge) : null;
+    const spotifyAlbumId = typeof poster.spotifyAlbumId === 'string' ? poster.spotifyAlbumId.trim() : '';
 
     // Build posterData for CanvasPoster — always show watermark in community previews
     const posterData = {
@@ -591,7 +657,7 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
                 )}
 
                 {thumbnailUrl ? (
-                    <ThumbnailImg src={thumbnailUrl} alt={poster.albumName} />
+                    <ThumbnailImg src={thumbnailUrl} alt={`${poster.albumName} poster by ${poster.artistsName}`} loading="lazy" decoding="async" />
                 ) : (
                     /* Placeholder while canvas generates (or if no cover stored) */
                     <ColorPlaceholder $bg={bgColor}>
@@ -631,20 +697,17 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
             </ThumbnailWrapper>
 
             <Info>
-                <AlbumName $color={txtColor}>{poster.albumName}</AlbumName>
+                <AlbumName to={`/p/${poster._id}/`} onClick={(event) => event.stopPropagation()} $color={txtColor}>{poster.albumName}</AlbumName>
                 <ArtistName $color={txtColor}>{poster.artistsName}</ArtistName>
 
                 {/* Community: author info */}
                 {variant === 'community' && author?.username && (
                     <>
                         <Divider $color={txtColor} />
-                        <AuthorRow
-                            style={{ cursor: 'pointer' }}
-                            onClick={(e) => { e.stopPropagation(); navigate(`/u/${author.username}`); }}
-                        >
+                        <AuthorLink to={`/u/${author.username}/`} onClick={(event) => event.stopPropagation()}>
                             <AvatarWrap $color={txtColor}>
                                 {author?.avatar
-                                    ? <AvatarImg src={author.avatar} alt={author.name} />
+                                    ? <AvatarImg src={author.avatar} alt={`${author.name || author.username}'s avatar`} loading="lazy" decoding="async" />
                                     : (author?.name || '?').charAt(0).toUpperCase()
                                 }
                             </AvatarWrap>
@@ -658,7 +721,7 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
                                     </BadgeLabel>
                                 )}
                             </AuthorMeta>
-                        </AuthorRow>
+                        </AuthorLink>
                     </>
                 )}
 
@@ -681,11 +744,11 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
                         <Divider $color={txtColor} />
                         <AuthorRow
                             style={{ cursor: author?.username ? 'pointer' : 'default' }}
-                            onClick={(e) => { if (author?.username) { e.stopPropagation(); navigate(`/u/${author.username}`); } }}
+                            onClick={(e) => { if (author?.username) { e.stopPropagation(); navigate(`/u/${author.username}/`); } }}
                         >
                             <AvatarWrap>
                                 {author?.avatar
-                                    ? <AvatarImg src={author.avatar} alt={author.name} />
+                                    ? <AvatarImg src={author.avatar} alt={`${author.name || author.username}'s avatar`} loading="lazy" decoding="async" />
                                     : (author?.name || '?').charAt(0).toUpperCase()
                                 }
                             </AvatarWrap>
@@ -753,24 +816,30 @@ function PosterCard({ poster, variant = 'community', onDelete, onVisibilityChang
                             {favorited ? t('CARD_CTX_Unlike') : t('CARD_CTX_Like')}
                         </CtxItem>
                     )}
-                    <CtxItem onClick={() => { setCtxMenu(null); navigate(`/p/${poster._id}`); }}>
+                    <CtxItem onClick={() => { setCtxMenu(null); navigate(`/p/${poster._id}/`); }}>
                         <IoEye />
                         {t('CARD_CTX_Open')}
                     </CtxItem>
-                    <CtxItem onClick={() => { setCtxMenu(null); window.open(`/p/${poster._id}`, '_blank'); }}>
+                    <CtxItem onClick={() => { setCtxMenu(null); window.open(`/p/${poster._id}/`, '_blank'); }}>
                         <IoOpenOutline />
                         {t('CARD_CTX_OpenNewTab')}
                     </CtxItem>
                     {author?.username && (
-                        <CtxItem onClick={() => { setCtxMenu(null); navigate(`/u/${author.username}`); }}>
+                        <CtxItem onClick={() => { setCtxMenu(null); navigate(`/u/${author.username}/`); }}>
                             <IoPersonOutline />
                             {t('CARD_CTX_UserProfile')}
                         </CtxItem>
                     )}
                     {author?.username && (
-                        <CtxItem onClick={() => { setCtxMenu(null); window.open(`/u/${author.username}`, '_blank'); }}>
+                        <CtxItem onClick={() => { setCtxMenu(null); window.open(`/u/${author.username}/`, '_blank'); }}>
                             <IoOpenOutline />
                             {t('CARD_CTX_UserProfileNewTab')}
+                        </CtxItem>
+                    )}
+                    {spotifyAlbumId && (
+                        <CtxItem onClick={() => copyToClipboard(spotifyAlbumId, 'album')}>
+                            <IoCopyOutline />
+                            {ctxCopied === 'album' ? t('CARD_CTX_Copied') : t('CARD_CTX_CopyAlbumId')}
                         </CtxItem>
                     )}
 

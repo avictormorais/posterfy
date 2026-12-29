@@ -6,9 +6,11 @@ import {
   POLICY_VERSIONS
 } from '../config/policyVersions.js'
 import PrintUnlock from '../models/printUnlock.js'
+import PrintReadyAccountGrant from '../models/printReadyAccountGrant.js'
 import PosterService from './posterService.js'
 import User from '../models/user.js'
 import { normalizeAlbumMetadata } from '../utils/albumMetadata.js'
+import emailService from './emailService.js'
 
 const PRICE_CENTS = 199
 const OFFER_CACHE_MS = 5 * 60 * 1000
@@ -16,6 +18,8 @@ const ALBUM_ID_PATTERN = /^[A-Za-z0-9]{22}$/
 const FLOW_ID_PATTERN = /^[A-Za-z0-9-]{8,100}$/
 const PRINT_READY_FORMATS = new Set(['png', 'pdf'])
 const PRINT_READY_SCALES = new Set([1, 1.5])
+const EXPORT_FORMATS = new Set(['jpg', ...PRINT_READY_FORMATS])
+const EXPORT_SCALES = new Set([0.6, ...PRINT_READY_SCALES])
 
 let stripeClient
 let cachedOffer
@@ -43,11 +47,11 @@ export const isSpotifyAlbumId = (value) => typeof value === 'string' && ALBUM_ID
 export const getExportTier = (format, scale) => {
   const normalizedScale = Number(scale)
   if (format === 'jpg' && normalizedScale === 0.6) return 'free'
-  if (PRINT_READY_FORMATS.has(format) && PRINT_READY_SCALES.has(normalizedScale)) return 'print_ready'
+  if (EXPORT_FORMATS.has(format) && EXPORT_SCALES.has(normalizedScale)) return 'print_ready'
   return null
 }
 
-export const buildExportAccessDecision = ({ offer, tier, userId = null, unlock = null }) => {
+export const buildExportAccessDecision = ({ offer, tier, userId = null, unlock = null, accountGrant = null }) => {
   const publicOffer = {
     enabled: offer.enabled,
     unitAmount: offer.unitAmount,
@@ -88,6 +92,17 @@ export const buildExportAccessDecision = ({ offer, tier, userId = null, unlock =
     }
   }
 
+  if (accountGrant?.active) {
+    return {
+      authorized: true,
+      paywallEnabled: true,
+      tier,
+      reason: 'account_grant',
+      watermarks: { top: false, pattern: false },
+      offer: publicOffer
+    }
+  }
+
   const authorized = Boolean(unlock?.active)
   return {
     authorized,
@@ -101,7 +116,7 @@ export const buildExportAccessDecision = ({ offer, tier, userId = null, unlock =
 
 export const sanitizeReturnPath = (value) => {
   if (value === '/') return '/'
-  if (typeof value === 'string' && /^\/p\/[a-f\d]{24}$/i.test(value)) return value
+  if (typeof value === 'string' && /^\/p\/[a-f\d]{24}\/?$/i.test(value)) return `${value.replace(/\/$/, '')}/`
   return '/'
 }
 
@@ -233,6 +248,8 @@ const getUnlock = (userId, albumId) => PrintUnlock.findOne({
   'album.providerAlbumId': albumId
 })
 
+const getAccountGrant = (userId) => PrintReadyAccountGrant.findOne({ userId, active: true })
+
 const checkoutUrls = ({ returnPath, flowId }) => {
   const clientUrl = process.env.CLIENT_URL
   if (!clientUrl) throw serviceError('CLIENT_URL is not configured', 503, 'PRINT_READY_DISABLED')
@@ -290,14 +307,54 @@ const verifyPaidSession = async (sessionId) => {
   return { payment, session }
 }
 
+export const requestPurchaseReceiptOnce = async (payment) => {
+  try {
+    const [user, unlock] = await Promise.all([
+      User.findById(payment.userId),
+      PrintUnlock.findOne({
+        userId: payment.userId,
+        'album.provider': 'spotify',
+        'album.providerAlbumId': payment.album.providerAlbumId,
+        active: true
+      })
+    ])
+    if (!user || !unlock || !payment.album.albumName || !user.email) return
+
+    const claim = await Payment.updateOne(
+      {
+        _id: payment._id,
+        paymentStatus: 'paid',
+        fulfilledAt: { $ne: null },
+        receiptEmailRequestedAt: null
+      },
+      { $set: { receiptEmailRequestedAt: new Date() } }
+    )
+    if (!claim.modifiedCount) return
+
+    await emailService.sendPurchaseReceiptEmail({
+      user,
+      albumTitle: payment.album.albumName,
+      amount: payment.amountTotal,
+      currency: payment.currency
+    })
+  } catch (error) {
+    console.error('Purchase receipt email failed', { paymentId: String(payment._id), error: error.message })
+  }
+}
+
 const fulfillSession = async (sessionId, eventId) => {
   const { payment, session } = await verifyPaidSession(sessionId)
   if (session.payment_status !== 'paid') return payment
+  if (payment.lastStripeEventId === eventId && payment.fulfilledAt) return payment
 
   const paymentIntentId = sessionPaymentIntentId(session)
   const chargeId = sessionChargeId(session)
   const userExists = payment.userId && await User.exists({ _id: payment.userId, status: 'active' })
 
+  await Payment.updateOne(
+    { _id: payment._id, paymentStatus: { $nin: ['partially_refunded', 'refunded'] } },
+    { $set: { paymentStatus: 'paid' } }
+  )
   if (userExists && !payment.fulfilledAt) {
     await PrintUnlock.findOneAndUpdate(
       {
@@ -317,11 +374,6 @@ const fulfillSession = async (sessionId, eventId) => {
       { upsert: true }
     )
   }
-
-  await Payment.updateOne(
-    { _id: payment._id, paymentStatus: { $nin: ['partially_refunded', 'refunded'] } },
-    { $set: { paymentStatus: 'paid' } }
-  )
   await Payment.updateOne(
     { _id: payment._id },
     {
@@ -335,6 +387,7 @@ const fulfillSession = async (sessionId, eventId) => {
       }
     }
   )
+  if (userExists) await requestPurchaseReceiptOnce(payment)
   return payment
 }
 
@@ -404,11 +457,44 @@ class PrintReadyService {
 
   async getAlbumStatus(userId, albumId) {
     if (!isSpotifyAlbumId(albumId)) throw serviceError('Invalid album ID', 400, 'INVALID_ALBUM_ID')
-    const unlock = await getUnlock(userId, albumId).lean()
+    const [unlock, accountGrant] = await Promise.all([
+      getUnlock(userId, albumId).lean(),
+      getAccountGrant(userId).lean()
+    ])
     return {
-      unlocked: Boolean(unlock?.active),
-      revoked: Boolean(unlock && !unlock.active),
+      unlocked: Boolean(accountGrant?.active || unlock?.active),
+      revoked: Boolean(!accountGrant?.active && unlock && !unlock.active),
+      accessSource: accountGrant?.active ? 'account_grant' : (unlock?.active ? unlock.source : null),
       unlock: unlock || null
+    }
+  }
+
+  async getPurchases(userId) {
+    const payments = await Payment.find({
+      userId,
+      fulfilledAt: { $ne: null },
+      paymentStatus: { $in: ['paid', 'partially_refunded', 'refunded'] }
+    })
+      .select('album paymentStatus fulfilledAt')
+      .sort({ fulfilledAt: -1 })
+      .lean()
+
+    const albumIds = payments.map(({ album }) => album.providerAlbumId)
+    const unlocks = albumIds.length
+      ? await PrintUnlock.find({ userId, 'album.providerAlbumId': { $in: albumIds } })
+        .select('album.providerAlbumId active')
+        .lean()
+      : []
+    const activeUnlocks = new Map(unlocks.map(({ album, active }) => [album.providerAlbumId, active]))
+
+    return {
+      purchases: payments.map(({ _id, album, paymentStatus, fulfilledAt }) => ({
+        id: _id,
+        album,
+        purchasedAt: fulfilledAt,
+        paymentStatus,
+        unlocked: activeUnlocks.get(album.providerAlbumId) === true
+      }))
     }
   }
 
@@ -423,11 +509,25 @@ class PrintReadyService {
       return buildExportAccessDecision({ offer, tier, userId })
     }
 
-    const unlock = await getUnlock(userId, albumId).lean()
-    return buildExportAccessDecision({ offer, tier, userId, unlock })
+    const [unlock, accountGrant] = await Promise.all([
+      getUnlock(userId, albumId).lean(),
+      getAccountGrant(userId).lean()
+    ])
+
+    if (accountGrant?.active) {
+      await PrintReadyAccountGrant.updateOne(
+        { _id: accountGrant._id },
+        { $set: { lastUsedAt: new Date() }, $inc: { useCount: 1 } }
+      )
+    }
+
+    return buildExportAccessDecision({ offer, tier, userId, unlock, accountGrant })
   }
 
   async createCheckout({ userId, albumId, posterId, flowId, returnPath, isAdmin = false }) {
+    const accountGrant = await getAccountGrant(userId)
+    if (accountGrant?.active) return { status: 'unlocked', accountGrant }
+
     const existingUnlock = await getUnlock(userId, albumId)
     if (existingUnlock?.active) return { status: 'unlocked', unlock: existingUnlock }
     if (existingUnlock && !existingUnlock.active) {
@@ -497,7 +597,19 @@ class PrintReadyService {
       return { status: 'checkout', sessionId: payment.stripeCheckoutSessionId, url: payment.stripeCheckoutUrl }
     }
 
-    const { successUrl, cancelUrl } = checkoutUrls({ returnPath, flowId })
+    if (!payment.checkoutFlowId) {
+      const claimed = await Payment.findOneAndUpdate(
+        { _id: payment._id, checkoutFlowId: null },
+        { $set: { checkoutFlowId: flowId } },
+        { new: true }
+      ).select('+stripeCheckoutUrl')
+      payment = claimed || await Payment.findById(payment._id).select('+stripeCheckoutUrl')
+    }
+    if (payment?.stripeCheckoutSessionId && payment.stripeCheckoutUrl) {
+      return { status: 'checkout', sessionId: payment.stripeCheckoutSessionId, url: payment.stripeCheckoutUrl }
+    }
+
+    const { successUrl, cancelUrl } = checkoutUrls({ returnPath, flowId: payment.checkoutFlowId || flowId })
     const stripe = getStripe()
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -535,14 +647,14 @@ class PrintReadyService {
     const payment = await Payment.findOne({ stripeCheckoutSessionId: sessionId, userId }).lean()
     if (!payment) throw serviceError('Checkout not found', 404, 'CHECKOUT_NOT_FOUND')
     const unlock = await getUnlock(userId, payment.album.providerAlbumId).lean()
+    const paymentConfirmed = isConfirmedPaymentStatus(payment.paymentStatus)
 
     let status = 'confirming'
-    if (unlock?.active) status = 'unlocked'
+    if (unlock?.active && paymentConfirmed) status = 'unlocked'
     else if (unlock && !unlock.active) status = 'revoked'
     else if (payment.checkoutStatus === 'expired') status = 'expired'
     else if (payment.paymentStatus === 'failed' || payment.checkoutStatus === 'failed') status = 'failed'
 
-    const paymentConfirmed = isConfirmedPaymentStatus(payment.paymentStatus)
     const purchaseNumber = status === 'unlocked' && paymentConfirmed
       ? await Payment.countDocuments({ userId, fulfilledAt: { $ne: null } })
       : null

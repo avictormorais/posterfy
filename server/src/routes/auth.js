@@ -40,7 +40,7 @@ router.get('/spotify/callback',
   AuthController.spotifyCallback
 )
 
-router.post('/logout', AuthController.logout)
+router.post('/logout', authenticateToken, AuthController.logout)
 router.get('/user', authenticateToken, AuthController.getUser)
 
 export default router

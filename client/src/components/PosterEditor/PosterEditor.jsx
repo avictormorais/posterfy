@@ -1,4 +1,3 @@
-/* eslint-disable react-hooks/rules-of-hooks */
 /* eslint-disable react/prop-types */
 import styled, { css, keyframes } from "styled-components";
 import { IoArrowBack, IoCheckmark, IoImageOutline, IoSparklesOutline, IoTrashOutline } from "react-icons/io5";
@@ -44,7 +43,8 @@ import SetPasswordSVG from "../svgs/Login/SetPasswordSVG"
 import PosterInfo from "./PosterInfo";
 import PrintReadyModal from "./PrintReadyModal";
 import { clearPendingFlow, rememberPendingOAuthFlow, savePendingFlow, updatePendingFlow } from "../../utils/pendingFlow";
-import { getExportPolicy } from "../../utils/exportPolicy";
+import { getExportPolicy, getPreviewWatermarkPolicy, hasCleanPrintReadyAccess } from "../../utils/exportPolicy";
+import { formatCurrency } from "../../utils/formatCurrency";
 import {
     trackPrintReadyAttempt,
     trackPrintReadyBeginCheckout,
@@ -53,8 +53,12 @@ import {
     trackPrintReadyEntitlementConfirmed,
     trackPrintReadyLoginComplete,
     trackPrintReadyLoginRequired,
+    trackPrintReadyModalClose,
+    trackPrintReadyModalView,
+    trackPrintReadyOptionSelected,
     trackPrintReadyOfferView,
     trackPrintReadyPurchase,
+    trackPrintReadyUnlockClick,
     trackPrintReadyView,
 } from "../../services/analytics";
 
@@ -70,6 +74,22 @@ const RUNTIME_DEFAULTS = new Set([
     'Duración',
     '时长',
 ]);
+
+function PaletteColorApplier({ data, isLoadedFromJson, hasModelBackgroundColor, hasModelTextColor, hasModelColor1, hasModelColor2, hasModelColor3, setbackgroundColor, setTextColor, setcolor1, setcolor2, setcolor3, handleApplyClick }) {
+    const applyRef = useRef(handleApplyClick);
+    useEffect(() => { applyRef.current = handleApplyClick; }, [handleApplyClick]);
+    useEffect(() => {
+        if (!data || data.length === 0 || isLoadedFromJson) return;
+        let changed = false;
+        if (!hasModelBackgroundColor && data[0]) { setbackgroundColor(data[0]); changed = true; }
+        if (!hasModelTextColor && data[1]) { setTextColor(data[1]); changed = true; }
+        if (!hasModelColor1 && data[2]) { setcolor1(data[2]); changed = true; }
+        if (!hasModelColor2 && data[3]) { setcolor2(data[3]); changed = true; }
+        if (!hasModelColor3 && data[4]) { setcolor3(data[4]); changed = true; }
+        if (changed) applyRef.current();
+    }, [data, isLoadedFromJson, hasModelBackgroundColor, hasModelTextColor, hasModelColor1, hasModelColor2, hasModelColor3, setbackgroundColor, setTextColor, setcolor1, setcolor2, setcolor3]);
+    return null;
+}
 
 const LOCALE_MAP = { en: 'en-US', pt: 'pt-BR', es: 'es-ES', zh: 'zh-CN' };
 const DATE_FMT   = { day: 'numeric', month: 'short', year: 'numeric' };
@@ -240,6 +260,10 @@ function localizeDate(str, lang) {
 const Container = styled.div`
     width: 80%;
     margin-inline: auto;
+
+    @media (max-width: 900px) {
+        width: 90%;
+    }
 `
 
 const DivBack = styled.div`
@@ -249,6 +273,11 @@ const DivBack = styled.div`
     width: min-content;
     margin-top: 25px;
     cursor: pointer;
+
+    @media (max-width: 768px) {
+        min-height: 44px;
+        width: fit-content;
+    }
 `
 
 
@@ -322,6 +351,14 @@ const PosterPreview = styled.img`
         height: 448px;
         margin: 0;
     }
+
+    @media (max-width: 900px) {
+        width: 100%;
+        height: auto;
+        max-width: 100%;
+        margin: 0;
+        object-fit: contain;
+    }
 `
 
 const PreviewContainer = styled.div`
@@ -331,6 +368,7 @@ const PreviewContainer = styled.div`
     margin-left: 15px;
     margin-top: 10px;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     position: relative;
@@ -344,6 +382,13 @@ const PreviewContainer = styled.div`
         margin: 0;
         margin-bottom: 30px;
         margin-top: 20px;
+    }
+
+    @media (max-width: 900px) {
+        width: min(388px, 100%);
+        height: auto;
+        aspect-ratio: 2480 / 3508;
+        margin: 12px 0 24px;
     }
 `
 
@@ -399,6 +444,10 @@ const EditorColumn = styled.div`
     display: flex;
     flex-direction: column;
     width: 100%;
+
+    @media (max-width: 900px) {
+        min-width: 0;
+    }
 `
 
 const TabsContainer = styled.div`
@@ -408,6 +457,19 @@ const TabsContainer = styled.div`
     width: 90%;
     margin-inline: auto;
     position: relative;
+
+    @media (max-width: 900px) {
+        width: 100%;
+        box-sizing: border-box;
+        overflow-x: auto;
+        padding-bottom: 3px;
+        overscroll-behavior-x: contain;
+    }
+
+    @media (max-width: 768px) {
+        flex-wrap: wrap;
+        overflow: visible;
+    }
 `
 
 const TabSlider = styled.div`
@@ -421,6 +483,10 @@ const TabSlider = styled.div`
     left: ${props => props.left || 0}px;
     width: ${props => props.width || 0}px;
     border-radius: 5px;
+
+    @media (max-width: 768px) {
+        display: none;
+    }
 `
 
 const Tab = styled.div`
@@ -452,6 +518,20 @@ const Tab = styled.div`
         opacity: 0.5;
         pointer-events: none;
     }
+
+    @media (max-width: 768px) {
+        box-sizing: border-box;
+        min-height: 48px;
+        padding: 12px;
+        align-items: center;
+        font-size: 0.875rem;
+        flex: 1 1 auto;
+        justify-content: center;
+        &::after {
+            background: ${({ $active }) => $active ? 'var(--AccentColor)' : 'var(--borderColor)'};
+            opacity: 1;
+        }
+    }
 `
 
 const EditorSettings = styled.div`
@@ -467,6 +547,13 @@ const EditorSettings = styled.div`
 
     @media (max-width: 530px) {
         padding: 0;
+    }
+
+    @media (max-width: 900px) {
+        box-sizing: border-box;
+        padding: 0;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+        gap: 8px;
     }
 `
 
@@ -489,6 +576,12 @@ const TracklistContainer = styled.div`
     @media (max-width: 600px) {
         padding: 0px;
     }
+
+    @media (max-width: 900px) {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0;
+    }
 `
 
 const TracklistButtonsContainer = styled.div`
@@ -502,6 +595,12 @@ const TracklistButtonsContainer = styled.div`
         justify-content: space-between;
         gap: 0;
         width: 106%;
+    }
+
+    @media (max-width: 900px) {
+        width: 100%;
+        gap: 8px;
+        justify-content: flex-start;
     }
 `
 
@@ -521,6 +620,11 @@ const TracklistButton = styled.button`
     
     &:active {
         transform: scale(0.95);
+    }
+
+    @media (max-width: 768px) {
+        min-height: 44px;
+        padding: 8px 14px;
     }
 `
 
@@ -549,6 +653,12 @@ const TracklistTextarea = styled.textarea`
 
     @media (max-width: 530px) {
         padding: 10px;
+    }
+
+    @media (max-width: 900px) {
+        box-sizing: border-box;
+        font-size: 16px;
+        min-height: 240px;
     }
 `
 
@@ -582,6 +692,11 @@ const TracklistListContainer = styled.div`
         gap: 6px;
         max-height: 400px;
     }
+
+    @media (max-width: 900px) {
+        box-sizing: border-box;
+        padding-right: 0;
+    }
 `
 
 const TracklistItem = styled.div`
@@ -609,6 +724,11 @@ const TracklistItem = styled.div`
         gap: 8px;
         padding: 8px 10px;
     }
+
+    @media (max-width: 768px) {
+        gap: 6px;
+        padding: 4px;
+    }
 `
 
 const TrackItemIndex = styled.div`
@@ -634,6 +754,11 @@ const TrackItemIndex = styled.div`
         font-size: 0.95em;
         min-width: 30px;
     }
+
+    @media (max-width: 768px) {
+        min-width: 24px;
+        width: 24px;
+    }
 `
 
 const TrackItemName = styled.input`
@@ -658,6 +783,14 @@ const TrackItemName = styled.input`
 
     @media (max-width: 530px) {
         font-size: 0.85em;
+    }
+
+    @media (max-width: 768px) {
+        min-width: 0;
+        width: 0;
+        min-height: 44px;
+        box-sizing: border-box;
+        font-size: 16px;
     }
 `
 
@@ -688,6 +821,15 @@ const TrackItemDuration = styled.input`
         font-size: 0.75em;
         min-width: 38px;
     }
+
+    @media (max-width: 768px) {
+        width: 56px;
+        min-width: 0;
+        flex: 0 0 56px;
+        min-height: 44px;
+        box-sizing: border-box;
+        font-size: 16px;
+    }
 `
 
 const TracklistItemAdd = styled.div`
@@ -714,6 +856,11 @@ const TracklistItemAdd = styled.div`
         gap: 8px;
         padding: 8px 10px;
     }
+
+    @media (max-width: 768px) {
+        gap: 6px;
+        padding: 4px;
+    }
 `
 
 const TracklistItemAddBtn = styled.button`
@@ -739,6 +886,12 @@ const TracklistItemAddBtn = styled.button`
     @media (max-width: 530px) {
         width: 24px;
         height: 24px;
+    }
+
+    @media (max-width: 768px) {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
     }
 `
 
@@ -775,6 +928,12 @@ const TrackItemDeleteBtn = styled.button`
     @media (max-width: 530px) {
         width: 24px;
         height: 24px;
+    }
+
+    @media (max-width: 768px) {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
     }
 `
 
@@ -849,6 +1008,11 @@ const DivButtons = styled.div`
     @media (max-width: 500px) {
         flex-direction: column;
     }
+
+    @media (max-width: 900px) {
+        margin-left: 0;
+        flex-wrap: wrap;
+    }
 `
 
 const ButtonDiv = styled.div`
@@ -884,6 +1048,14 @@ const ButtonDiv = styled.div`
 
     @media (max-width: 500px) {
         width: 100%;
+    }
+
+    @media (max-width: 900px) {
+        box-sizing: border-box;
+        min-height: 44px;
+        max-width: 100%;
+        white-space: normal;
+        text-align: center;
     }
 `
 
@@ -935,6 +1107,11 @@ const FakePoster = styled.div`
         width: 95%;
         margin-right: 0;
     }
+
+    @media (max-width: 900px) {
+        width: 100%;
+        margin: 0;
+    }
 `
 
 const ShortcutsInfo = styled.p`
@@ -949,6 +1126,10 @@ const ShortcutsInfo = styled.p`
     @media (max-width: 700px) {
         text-align: center;
         margin-left: 0px;
+    }
+
+    @media (max-width: 768px) {
+        display: none;
     }
 `
 
@@ -970,6 +1151,12 @@ const ExportContainer = styled.div`
 
     @media (max-width: 530px) {
         padding: 20px;
+    }
+
+    @media (max-width: 900px) {
+        width: 100%;
+        padding: 16px 0;
+        gap: 20px;
     }
 `;
 
@@ -1006,6 +1193,7 @@ const FormatTabButton = styled.button`
     text-align: center;
     transition: color 0.2s ease, background-color 0.2s ease;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 6px;
@@ -1037,6 +1225,11 @@ const FormatTabButton = styled.button`
         outline: 2px solid var(--AccentColor);
         outline-offset: 3px;
         border-radius: 4px;
+    }
+
+    @media (max-width: 768px) {
+        padding-inline: 6px;
+        min-height: 60px;
     }
 `;
 
@@ -1123,17 +1316,33 @@ const SizeDescription = styled.span`
     color: var(--textSecondary);
 `;
 
+const FormatName = styled.span`
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+`;
+
+const AccessLabel = styled.span`
+    color: ${props => props.$premium ? 'var(--AccentColor)' : 'var(--textSecondary)'};
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.06em;
+`;
+
+const SizeMeta = styled.span`
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+`;
+
 const RecommendedBadge = styled.span`
-    margin-left: auto;
-    padding-inline: 12px;
     color: var(--AccentColor);
-    font-size: 0.76em;
+    font-size: 0.72em;
     font-weight: 600;
     white-space: nowrap;
 
-    @media (max-width: 720px) {
-        display: none;
-    }
 `;
 
 const SelectionIndicator = styled.span`
@@ -1150,24 +1359,6 @@ const SelectionIndicator = styled.span`
         width: 16px;
         height: 16px;
         color: #fff;
-    }
-`;
-
-const PrintReadyIndicator = styled.span`
-    width: 26px;
-    height: 26px;
-    border: 1px solid color-mix(in srgb, var(--AccentColor) 24%, var(--borderColor));
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--AccentColor) 7%, transparent);
-    color: var(--AccentColor);
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-
-    svg {
-        width: 14px;
-        height: 14px;
-        color: currentColor;
     }
 `;
 
@@ -1192,6 +1383,42 @@ const ExportSummary = styled.p`
     color: var(--textSecondary);
     font-size: 0.86em;
     line-height: 1.5;
+`;
+
+const PrintReadyOffer = styled.div`
+    min-width: 0;
+    flex: 1;
+    display: grid;
+    gap: 5px;
+`;
+
+const PrintReadyEyebrow = styled.span`
+    color: var(--AccentColor);
+    font-size: 0.68rem;
+    font-weight: 750;
+    letter-spacing: 0.07em;
+`;
+
+const PrintReadyBenefits = styled.p`
+    margin: 0;
+    color: var(--textColor);
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.45;
+`;
+
+const PrintReadyReexports = styled.p`
+    margin: 0;
+    color: var(--textSecondary);
+    font-size: 0.75rem;
+    line-height: 1.4;
+`;
+
+const PrintReadyPrice = styled.p`
+    margin: 4px 0 0;
+    color: var(--textColor);
+    font-size: 0.82rem;
+    font-weight: 700;
 `;
 
 const ExportDownloadButton = styled.button`
@@ -1343,6 +1570,14 @@ const EmptyStateContainer = styled.div`
     width: 100%;
     height: 70%;
     padding: 1rem;
+
+    @media (max-width: 768px) {
+        box-sizing: border-box;
+        height: auto;
+        padding: 16px 0;
+        text-align: center;
+        > svg { max-width: 100%; height: auto; }
+    }
 `;
 
 const TextLogin = styled.p`
@@ -1365,7 +1600,7 @@ const LoginButton = styled.button`
     transition: all 0.2s ease;
 `;
 
-const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams, initialPosterJson, source, posterId, posterFullData, onPublishSuccess, resumeFlow, checkoutResult, checkoutSessionId, onPendingFlowComplete }, ref) => {
+const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams, initialPosterJson, source, posterId, posterFullData, onPublishSuccess, resumeFlow, checkoutResult, checkoutSessionId, onPendingFlowComplete, onPreviewReady, onPreviewError }, ref) => {
     const { t, i18n } = useTranslation();
     const navigate = useNavigate();
     const { user, isAuthenticated } = useAuth();
@@ -1374,7 +1609,6 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         offer: printReadyOffer,
         status: printReadyStatus,
         error: printReadyAvailabilityError,
-        refresh: refreshPrintReadyAvailability,
         syncOffer: syncPrintReadyOffer,
     } = usePrintReady();
     const previewRef = useRef(null);
@@ -1432,7 +1666,12 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         setTracksSize(json.tracksSize ?? '50');
         setMarginTop(json.marginTop ?? '');
         setmarginSide(json.marginSide ?? 160);
-        setMarginCover(json.marginCover ?? 0);
+        const presetCoverZoom = modelParams?.coverZoom;
+        setMarginCover(
+            presetCoverZoom !== undefined
+                ? -presetCoverZoom * 10
+                : (json.marginCover ?? 0)
+        );
         setmarginBackground(json.marginBackground ?? 0);
         setbackgroundColor(json.backgroundColor ?? '#5900ff');
         setTextColor(json.textColor ?? '#ff9100');
@@ -1601,13 +1840,26 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
     const [exportError, setExportError] = useState('');
     const [isPrintReadyUnlocked, setIsPrintReadyUnlocked] = useState(false);
     const [unlockChecked, setUnlockChecked] = useState(false);
+    const previewWatermarkPolicy = getPreviewWatermarkPolicy(isPrintReadyEnabled, isPrintReadyUnlocked);
     const [showPrintReadyModal, setShowPrintReadyModal] = useState(false);
     const [checkoutLoading, setCheckoutLoading] = useState(false);
     const [checkoutError, setCheckoutError] = useState('');
     const [checkoutNotice, setCheckoutNotice] = useState('');
     const resumeStartedRef = useRef(false);
     const printReadyViewTrackedRef = useRef(false);
+    const printReadyOfferTrackedRef = useRef(false);
     const activeFlowIdRef = useRef(null);
+    const selectedExportPolicy = getExportPolicy(exportFormat, exportScale);
+    const selectedIsPrintReady = selectedExportPolicy?.tier === 'print_ready';
+    const isCheckingPrintReadyAccess = selectedIsPrintReady && isAuthenticated && !unlockChecked;
+    const selectedNeedsUnlock = isPrintReadyEnabled && selectedIsPrintReady
+        && !isCheckingPrintReadyAccess && !isPrintReadyUnlocked;
+    const selectedSize = exportScale === 1.5 ? 'extreme' : exportScale === 1 ? 'normal' : 'medium';
+    const printReadyPrice = formatCurrency({
+        unitAmount: printReadyOffer?.unitAmount || 199,
+        currency: printReadyOffer?.currency || 'usd',
+        language: i18n.resolvedLanguage || i18n.language,
+    });
 
     useEffect(() => {
         if (resumeFlow) {
@@ -1645,6 +1897,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         }
 
         setUnlockChecked(false);
+        setIsPrintReadyUnlocked(false);
         apiService.getPrintUnlock(albumID)
             .then((result) => {
                 if (cancelled) return;
@@ -1658,11 +1911,30 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
     }, [albumID, isAuthenticated, isPrintReadyEnabled]);
 
     useEffect(() => {
-        if (activeTab === 'export' && !printReadyViewTrackedRef.current) {
+        if (activeTab !== 'export') {
+            printReadyViewTrackedRef.current = false;
+            return;
+        }
+        if (!printReadyViewTrackedRef.current) {
             printReadyViewTrackedRef.current = true;
             trackPrintReadyView(albumID, source || (posterId ? 'community' : 'editor'));
         }
     }, [activeTab, albumID, posterId, source]);
+
+    useEffect(() => {
+        if (activeTab !== 'export') {
+            printReadyOfferTrackedRef.current = false;
+            return;
+        }
+        if (selectedNeedsUnlock && !printReadyOfferTrackedRef.current) {
+            printReadyOfferTrackedRef.current = true;
+            trackPrintReadyOfferView(albumID);
+        }
+    }, [activeTab, albumID, selectedNeedsUnlock]);
+
+    useEffect(() => {
+        if (showPrintReadyModal) trackPrintReadyModalView(albumID);
+    }, [albumID, showPrintReadyModal]);
 
     useEffect(() => {
         if (isPrintReadyEnabled) return;
@@ -1784,6 +2056,16 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
 
     const [image, setImage] = useState(null);
     const [exportImage, setExportImage] = useState(null);
+    const imageUrlRef = useRef(null);
+    const exportImageUrlRef = useRef(null);
+    const revokeBlobUrl = (url) => {
+        if (typeof url === 'string' && url.startsWith('blob:')) URL.revokeObjectURL(url);
+    };
+
+    useEffect(() => () => {
+        revokeBlobUrl(imageUrlRef.current);
+        revokeBlobUrl(exportImageUrlRef.current);
+    }, []);
     const [exportMode, setExportMode] = useState(null);
     const [generatePoster, setGeneratePoster] = useState(false);
     const [generateExport, setGenerateExport] = useState(false);
@@ -1813,6 +2095,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         trackPosterPreview(albumName, artistsName);
         
         setTimeout(() => {
+            revokeBlobUrl(imageUrlRef.current);
+            imageUrlRef.current = imageUrl;
             setImage(imageUrl);
             setLoadingVisible(false);
             setTimeout(() => {
@@ -1821,7 +2105,28 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         }, 300);
     };
 
+    useEffect(() => {
+        if (!image || !previewVisible || !onPreviewReady) return;
+        const preview = previewRef.current;
+        if (!preview) return;
+        let cancelled = false;
+        const finishPreview = async () => {
+            try {
+                await preview.decode();
+                // No animations in reduced-motion mode: this resolves immediately.
+                await Promise.all(preview.getAnimations().map(animation => animation.finished.catch(() => {})));
+                if (!cancelled) onPreviewReady();
+            } catch {
+                if (!cancelled) onPreviewError?.();
+            }
+        };
+        finishPreview();
+        return () => { cancelled = true; };
+    }, [image, previewVisible, onPreviewReady, onPreviewError]);
+
     const handleExportReady = (imageUrl) => {
+        revokeBlobUrl(exportImageUrlRef.current);
+        exportImageUrlRef.current = imageUrl;
         setExportImage(imageUrl);
         setGenerateExport(false);
     };
@@ -1842,12 +2147,12 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
     };
 
     const trackCompletedDownload = (format) => {
-        const premium = format === 'png' || format === 'pdf';
+        const premium = getExportPolicy(format, exportScale)?.tier === 'print_ready';
         trackPosterDownload(albumName, premium ? `poster_${format}` : 'poster_jpg', artistsName, {
             album_id: albumID,
             export_tier: premium ? 'print_ready' : 'free',
             format,
-            resolution: premium ? (exportScale === 1.5 ? 'extreme' : 'normal') : 'medium',
+            resolution: exportScale === 1.5 ? 'extreme' : exportScale === 1 ? 'normal' : 'medium',
         });
         if (posterId) {
             apiService.registerDownload(posterId).catch(() => {});
@@ -1864,6 +2169,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                     link.href = exportImage;
                     link.download = `Posterfy - ${albumName}.png`;
                     link.click();
+                    revokeBlobUrl(exportImage);
+                    exportImageUrlRef.current = null;
                     trackCompletedDownload('png');
                 } catch {
                     setExportError(t('PRINT_READY_ExportFailed'));
@@ -1878,8 +2185,10 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                             format: 'a4',
                             compress: true
                         });
-                        pdf.addImage(exportImage, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+                        pdf.addImage(img, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
                         pdf.save(`Posterfy - ${albumName}.pdf`);
+                        revokeBlobUrl(exportImage);
+                        exportImageUrlRef.current = null;
                         trackCompletedDownload('pdf');
                     } catch {
                         setExportError(t('PRINT_READY_ExportFailed'));
@@ -1897,6 +2206,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                     ctx.fillStyle = '#FFFFFF';
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.drawImage(img, 0, 0);
+                    revokeBlobUrl(exportImage);
+                    exportImageUrlRef.current = null;
                     canvas.toBlob((blob) => {
                         if (!blob) {
                             setExportError(t('PRINT_READY_ExportFailed'));
@@ -1955,7 +2266,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
     const preserveFlow = (reason, action) => {
         const flow = savePendingFlow({
             reason,
-            returnTo: posterId ? `/p/${posterId}` : '/',
+            returnTo: posterId ? `/p/${posterId}/` : '/',
             editor: getEditorSnapshot(),
             action,
         });
@@ -1994,55 +2305,9 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         }
     };
 
-    const ensurePremiumAccess = async (action) => {
-        let paywallEnabled = isPrintReadyEnabled;
-        if (printReadyStatus !== 'ready') {
-            try {
-                const latestOffer = await refreshPrintReadyAvailability();
-                paywallEnabled = latestOffer.enabled;
-            } catch (error) {
-                setExportError(error.message || printReadyAvailabilityError?.message || t('PRINT_READY_Unavailable'));
-                return false;
-            }
-        }
-        if (!paywallEnabled) return true;
-
-        trackPrintReadyAttempt(
-            albumID,
-            action.format,
-            action.scale === 1.5 ? 'extreme' : 'normal',
-            source || (posterId ? 'community' : 'editor')
-        );
-
-        if (!isAuthenticated) {
-            openLoginForAction(action);
-            return false;
-        }
-
-        let unlocked = isPrintReadyUnlocked;
-        if (!unlockChecked) {
-            try {
-                const result = await apiService.getPrintUnlock(albumID);
-                unlocked = result.unlocked;
-                setIsPrintReadyUnlocked(result.unlocked);
-                setUnlockChecked(true);
-            } catch (error) {
-                setExportError(error.message || t('PRINT_READY_StatusFailed'));
-                return false;
-            }
-        }
-
-        if (unlocked) {
-            return true;
-        }
-
-        setCheckoutError('');
-        setShowPrintReadyModal(true);
-        trackPrintReadyOfferView(albumID);
-        return false;
-    };
-
     const requestExport = async (format = exportFormat, scale = exportScale) => {
+        setExportFormat(format);
+        setExportScale(scale);
         const policy = getExportPolicy(format, scale);
         if (!policy) {
             setExportError(t('PRINT_READY_InvalidCombination'));
@@ -2064,15 +2329,16 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
             syncPrintReadyOffer(access.offer);
 
             if (access.authorized) {
-                if (policy.tier === 'print_ready' && access.reason === 'unlocked') {
+                if (hasCleanPrintReadyAccess(access)) {
                     setIsPrintReadyUnlocked(true);
                     setUnlockChecked(true);
                 }
+                const hasCleanExportAccess = policy.tier === 'print_ready' || isPrintReadyUnlocked;
                 startExport(
                     format,
                     scale,
-                    access.watermarks?.top === true,
-                    access.watermarks?.pattern === true
+                    hasCleanExportAccess ? false : access.watermarks?.top === true,
+                    hasCleanExportAccess ? false : access.watermarks?.pattern === true
                 );
                 return;
             }
@@ -2086,8 +2352,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
             setUnlockChecked(true);
             if (access.reason === 'purchase_required') {
                 setCheckoutError('');
-                setShowPrintReadyModal(true);
-                trackPrintReadyOfferView(albumID);
+                setActiveTab('export');
                 return;
             }
 
@@ -2099,11 +2364,28 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         }
     };
 
-    const handlePremiumSelection = async (format, scale) => {
+    const handleExportSelection = (format, scale) => {
         setExportFormat(format);
         setExportScale(scale);
-        if (!isPrintReadyEnabled) return;
-        await ensurePremiumAccess({ type: 'print_ready_export', format, scale });
+        if (getExportPolicy(format, scale)?.tier === 'print_ready') {
+            trackPrintReadyOptionSelected(
+                albumID,
+                format,
+                scale === 1.5 ? 'extreme' : scale === 1 ? 'normal' : 'medium'
+            );
+        }
+    };
+
+    const handlePrintReadyUnlockClick = () => {
+        trackPrintReadyUnlockClick(albumID, exportFormat, selectedSize);
+        setCheckoutError('');
+        setShowPrintReadyModal(true);
+    };
+
+    const handlePrintReadyModalClose = (method) => {
+        if (checkoutLoading) return;
+        trackPrintReadyModalClose(albumID, method);
+        setShowPrintReadyModal(false);
     };
 
     const handleDownloadClick = () => {
@@ -2180,13 +2462,19 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
     };
 
     const handleStartCheckout = async () => {
-        setCheckoutLoading(true);
-        setCheckoutError('');
         const action = {
             type: 'print_ready_export',
-            format: ['png', 'pdf'].includes(exportFormat) ? exportFormat : 'png',
-            scale: [1, 1.5].includes(exportScale) ? exportScale : 1,
+            format: exportFormat,
+            scale: exportScale,
         };
+
+        if (!isAuthenticated) {
+            openLoginForAction({ ...action, checkoutAfterLogin: true });
+            return;
+        }
+
+        setCheckoutLoading(true);
+        setCheckoutError('');
 
         try {
             const flow = preserveFlow('checkout', action);
@@ -2246,7 +2534,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         if (checkoutResult !== 'success') {
             resumeStartedRef.current = true;
             trackPrintReadyLoginComplete(albumID);
-            requestExport(resumeFlow.action.format, resumeFlow.action.scale);
+            if (resumeFlow.action.checkoutAfterLogin) handleStartCheckout();
+            else requestExport(resumeFlow.action.format, resumeFlow.action.scale);
             return;
         }
 
@@ -2272,8 +2561,9 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         setIsPrintReadyUnlocked(true);
                         setUnlockChecked(true);
                         setCheckoutNotice('');
-                        if (result.paymentConfirmed && !resumeFlow.checkout?.purchaseTracked) {
-                            trackPrintReadyPurchase({
+                        let purchaseTracked = Boolean(resumeFlow.checkout?.purchaseTracked);
+                        if (result.paymentConfirmed && !purchaseTracked) {
+                            purchaseTracked = trackPrintReadyPurchase({
                                 paymentId: result.paymentId,
                                 albumId: albumID,
                                 value: result.amount / 100,
@@ -2286,9 +2576,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         }
                         updatePendingFlow(resumeFlow.flowId, {
                             checkout: {
-                                purchaseTracked: Boolean(
-                                    resumeFlow.checkout?.purchaseTracked || result.paymentConfirmed
-                                ),
+                                purchaseTracked,
                                 entitlementTracked: true,
                             }
                         });
@@ -2553,9 +2841,9 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         setDragOverIndex(null);
     };
 
-    async function getItunesUncompressedAlbumCover(searchQuery, country = "us") {
+    async function getItunesUncompressedAlbumCover(searchQuery, albumName, artistName) {
         try {
-            let apiUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(searchQuery)}&country=${country}&entity=album&limit=1`;
+            const apiUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(searchQuery)}&entity=album&limit=25`;
             let response = await fetch(apiUrl);
             if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
     
@@ -2566,14 +2854,36 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                 return false;
             }
     
-            let result = data.results[0];
-            let hires = result.artworkUrl100.replace("100x100bb", "100000x100000-999");
-            let parts = hires.split("/image/thumb/");
+            const normalize = (value) => String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, ' ')
+                .trim();
+            const normalizedAlbumName = normalize(albumName);
+            const normalizedArtistName = normalize(artistName);
+            const result = [...data.results].sort((a, b) => {
+                const score = (item) => {
+                    const itemAlbumName = normalize(item.collectionName);
+                    const itemArtistName = normalize(item.artistName);
+                    let value = 0;
+
+                    if (itemAlbumName === normalizedAlbumName) value += 100;
+                    else if (itemAlbumName.includes(normalizedAlbumName) || normalizedAlbumName.includes(itemAlbumName)) value += 40;
+                    if (itemArtistName === normalizedArtistName) value += 80;
+                    else if (itemArtistName.includes(normalizedArtistName) || normalizedArtistName.includes(itemArtistName)) value += 30;
+
+                    return value;
+                };
+
+                return score(b) - score(a);
+            })[0];
+            let uncompressedCover = result.artworkUrl100.replace("100x100bb", "10000x1000bb");
             
-            let uncompressedCover = parts.length === 2 
-                ? `https://a5.mzstatic.com/us/r1000/0/${parts[1].split("/").slice(0, -1).join("/")}`
-                : '';
+            console.log("Uncompressed album cover URL:", uncompressedCover);
+            
             return uncompressedCover;
+
 
         } catch (error) {
             console.error("Error fetching album cover:", error.message);
@@ -2591,27 +2901,20 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
             try {
                 const clientId = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
                 const clientSecret = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
-    
-                const tokenResponse = await fetch("https://accounts.spotify.com/api/token", {
-                    method: "POST",
+                const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
+                    method: 'POST',
                     headers: {
                         Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
-                        "Content-Type": "application/x-www-form-urlencoded",
+                        'Content-Type': 'application/x-www-form-urlencoded'
                     },
-                    body: new URLSearchParams({
-                        grant_type: "client_credentials",
-                    }),
+                    body: 'grant_type=client_credentials'
                 });
-    
+                if (!tokenResponse.ok) throw new Error('Spotify token request failed');
                 const tokenData = await tokenResponse.json();
-                const accessToken = tokenData.access_token;
-    
-                const albumResponse = await fetch(`https://api.spotify.com/v1/albums/${albumID}`, {
-                    headers: {
-                        Authorization: `Bearer ${accessToken}`,
-                    },
+                const albumResponse = await fetch(`https://api.spotify.com/v1/albums/${encodeURIComponent(albumID)}`, {
+                    headers: { Authorization: `Bearer ${tokenData.access_token}` }
                 });
-    
+                if (!albumResponse.ok) throw new Error('Spotify album request failed');
                 const albumData = await albumResponse.json();
                 const formattedArtistsName = albumData.artists.map((artist) => artist.name).join(", ");
                 setAlbumName(albumData.name);
@@ -2638,7 +2941,11 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                 
                 rawReleaseDateRef.current = albumData.release_date;
                 setReleaseDate(localizeDate(albumData.release_date, i18n.language));
-                const uncompressedCover = await getItunesUncompressedAlbumCover(albumData.name + " " + formattedArtistsName);
+                const uncompressedCover = await getItunesUncompressedAlbumCover(
+                    `${albumData.name} ${formattedArtistsName}`,
+                    albumData.name,
+                    formattedArtistsName
+                );
                 setUncompressedAlbumCover(uncompressedCover ? uncompressedCover : highQualityCoverUrl);
                 
                 const runtime = albumData.tracks.items.reduce((totalDuration, track) => totalDuration + track.duration_ms, 0);
@@ -2676,8 +2983,11 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
             }
         };
     
-        if(initialPosterJson){
-            applyPosterJson(initialPosterJson);
+        if (initialPosterJson) {
+            applyPosterJson({
+                ...initialPosterJson,
+                ...(modelParams || {}),
+            });
             setInfosLoaded(true);
         } else{
             setIsLoadedFromJson(false);
@@ -2685,7 +2995,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
             setNewTrackDuration('');
             fetchAlbumData();
         }
-    }, [albumID]);
+    }, [albumID, initialPosterJson, modelParams]);
 
     useEffect(() => {
         const handleKeyDown = (event) => {
@@ -2753,7 +3063,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
         coverVerticalPosition,
         coverBlur,
         customFont,
-        infosLoaded
+        infosLoaded,
+        isPrintReadyUnlocked
     ]);
 
     return(
@@ -2767,7 +3078,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         || (printReadyStatus === 'error' ? (printReadyAvailabilityError?.message || t('PRINT_READY_Unavailable')) : '')
                         || (printReadyOffer?.enabled === false ? t('PRINT_READY_Unavailable') : '')}
                     locale={i18n.resolvedLanguage || i18n.language}
-                    onClose={() => !checkoutLoading && setShowPrintReadyModal(false)}
+                    onClose={handlePrintReadyModalClose}
                     onConfirm={handleStartCheckout}
                     t={t}
                 />
@@ -2778,48 +3089,10 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                 <Container ref={ref}>
                 <Palette src={albumCover} crossOrigin="anonymous" format="hex" colorCount={5}>
                     {({ data }) => {
-                        useEffect(() => {
-                            if (!data || data.length === 0 || isLoadedFromJson) return;
-
-                            let changed = false;
-
-                            if (!hasModelBackgroundColor && data[0]) {
-                                setbackgroundColor(data[0]);
-                                changed = true;
-                            }
-                            if (!hasModelTextColor && data[1]) {
-                                setTextColor(data[1]);
-                                changed = true;
-                            }
-                            if (!hasModelColor1 && data[2]) {
-                                setcolor1(data[2]);
-                                changed = true;
-                            }
-                            if (!hasModelColor2 && data[3]) {
-                                setcolor2(data[3]);
-                                changed = true;
-                            }
-                            if (!hasModelColor3 && data[4]) {
-                                setcolor3(data[4]);
-                                changed = true;
-                            }
-
-                            if (changed) {
-                                handleApplyClick();
-                            }
-                        }, [
-                            data,
-                            isLoadedFromJson,
-                            hasModelBackgroundColor,
-                            hasModelTextColor,
-                            hasModelColor1,
-                            hasModelColor2,
-                            hasModelColor3
-                        ]);
-                        return null;
+                        return <PaletteColorApplier data={data} isLoadedFromJson={isLoadedFromJson} hasModelBackgroundColor={hasModelBackgroundColor} hasModelTextColor={hasModelTextColor} hasModelColor1={hasModelColor1} hasModelColor2={hasModelColor2} hasModelColor3={hasModelColor3} setbackgroundColor={setbackgroundColor} setTextColor={setTextColor} setcolor1={setcolor1} setcolor2={setcolor2} setcolor3={setcolor3} handleApplyClick={handleApplyClick} />;
                     }}
                 </Palette>
-                    <DivBack onClick={handleClickBack}>
+                    <DivBack onClick={() => handleClickBack(posterData)}>
                         <ArrowBack/>
                         <TextBack>
                             {t('GoBack')}
@@ -2830,6 +3103,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         <CanvasPoster
                             ref={canvasRef}
                             onImageReady={handlePreviewReady}
+                            onError={onPreviewError}
                             posterData={posterData}
                             generatePoster={generatePoster}
                             onTitleSizeAdjust={handleTitleSizeAdjust}
@@ -2837,8 +3111,8 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                             onArtistIdDiscovered={handleArtistIdDiscovered}
                             customFont={customFont}
                             scale={0.3}
-                            includeWatermark={true}
-                            includePatternWatermark={isPrintReadyEnabled}
+                            includeWatermark={previewWatermarkPolicy.includeWatermark}
+                            includePatternWatermark={previewWatermarkPolicy.includePatternWatermark}
                         />
 
                         {generateExport && (
@@ -2861,7 +3135,9 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                         <PreviewContainer>
                             <FlashOverlay visible={previewVisible} />
                             {image ? (
-                                <PosterPreview src={image} ref={previewRef} visible={previewVisible} />
+                                <PosterPreview src={image} ref={previewRef} visible={previewVisible}
+                                    onError={onPreviewError}
+                                />
                             ) : (
                                 <FakePoster ref={previewRef} />
                             )}
@@ -3171,8 +3447,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                                         <ExportLabel>{t('EXPORT_Format')}</ExportLabel>
                                         <FormatTabs role="radiogroup" aria-label={t('EXPORT_Format')}>
                                             {EXPORT_FORMATS.map((format) => {
-                                                const showsPrintReady = isPrintReadyEnabled && format.requiresPremium && !isPrintReadyUnlocked;
-                                                const selectedScale = [1, 1.5].includes(exportScale) ? exportScale : 1;
+                                                const showsPrintReady = format.requiresPremium;
 
                                                 return (
                                                     <FormatTabButton
@@ -3180,22 +3455,18 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                                                         type="button"
                                                         role="radio"
                                                         aria-checked={exportFormat === format.value}
-                                                        aria-label={showsPrintReady
-                                                            ? t('EXPORT_ExplorePrintReady', { option: t(format.labelKey) })
-                                                            : t('EXPORT_SelectFormat', { format: t(format.labelKey) })}
-                                                        title={showsPrintReady ? t('EXPORT_ExplorePrintReady', { option: t(format.labelKey) }) : undefined}
+                                                        aria-label={`${t('EXPORT_SelectFormat', { format: t(format.labelKey) })}. ${t(showsPrintReady ? 'EXPORT_PrintReadyLabel' : 'EXPORT_FreeLabel')}`}
                                                         $premium={showsPrintReady}
                                                         $selected={exportFormat === format.value}
-                                                        onClick={() => {
-                                                            if (format.requiresPremium) handlePremiumSelection(format.value, selectedScale);
-                                                            else {
-                                                                setExportFormat('jpg');
-                                                                setExportScale(0.6);
-                                                            }
-                                                        }}
+                                                        onClick={() => handleExportSelection(format.value, exportScale)}
                                                     >
-                                                        {t(format.labelKey)}
-                                                        {showsPrintReady && <PremiumIcon aria-hidden="true" />}
+                                                        <FormatName>
+                                                            {t(format.labelKey)}
+                                                            {showsPrintReady && <PremiumIcon aria-hidden="true" />}
+                                                        </FormatName>
+                                                        <AccessLabel $premium={showsPrintReady}>
+                                                            {t(showsPrintReady ? 'EXPORT_PrintReadyLabel' : 'EXPORT_FreeLabel')}
+                                                        </AccessLabel>
                                                     </FormatTabButton>
                                                 );
                                             })}
@@ -3206,7 +3477,7 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                                         <ExportLabel>{t('EXPORT_Size')}</ExportLabel>
                                         <SizeOptions role="radiogroup" aria-label={t('EXPORT_Size')}>
                                             {EXPORT_SIZES.map((size) => {
-                                                const showsPrintReady = isPrintReadyEnabled && size.requiresPremium && !isPrintReadyUnlocked;
+                                                const showsPrintReady = getExportPolicy(exportFormat, size.scale)?.tier === 'print_ready';
                                                 const isSelected = exportScale === size.scale;
 
                                                 return (
@@ -3215,40 +3486,25 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                                                         type="button"
                                                         role="radio"
                                                         aria-checked={isSelected}
-                                                        aria-label={showsPrintReady
-                                                            ? t('EXPORT_ExplorePrintReady', { option: t(size.nameKey) })
-                                                            : t('EXPORT_SelectSize', { size: t(size.nameKey) })}
-                                                        title={showsPrintReady ? t('EXPORT_ExplorePrintReady', { option: t(size.nameKey) }) : undefined}
+                                                        aria-label={`${t('EXPORT_SelectSize', { size: t(size.nameKey) })}. ${t(showsPrintReady ? 'EXPORT_PrintReadyLabel' : 'EXPORT_FreeLabel')}`}
                                                         $premium={showsPrintReady}
                                                         $selected={isSelected}
-                                                        onClick={() => {
-                                                            if (size.requiresPremium) handlePremiumSelection(
-                                                                ['png', 'pdf'].includes(exportFormat) ? exportFormat : 'png',
-                                                                size.scale
-                                                            );
-                                                            else {
-                                                                setExportFormat('jpg');
-                                                                setExportScale(0.6);
-                                                            }
-                                                        }}
+                                                        onClick={() => handleExportSelection(exportFormat, size.scale)}
                                                     >
                                                         <SizeIcon $premium={showsPrintReady} $selected={isSelected} aria-hidden="true" />
                                                         <SizeOptionContent>
                                                             <SizeName>{t(size.nameKey)}</SizeName>
                                                             <SizeDescription>{t(size.descriptionKey)}</SizeDescription>
+                                                            <SizeMeta>
+                                                                {size.recommended && <RecommendedBadge>{t('EXPORT_Recommended')}</RecommendedBadge>}
+                                                                <AccessLabel $premium={showsPrintReady}>
+                                                                    {t(showsPrintReady ? 'EXPORT_PrintReadyLabel' : 'EXPORT_FreeLabel')}
+                                                                </AccessLabel>
+                                                            </SizeMeta>
                                                         </SizeOptionContent>
-                                                        {size.recommended && (
-                                                            <RecommendedBadge>{t('EXPORT_Recommended')}</RecommendedBadge>
-                                                        )}
-                                                        {showsPrintReady ? (
-                                                            <PrintReadyIndicator aria-hidden="true">
-                                                                <PremiumIcon />
-                                                            </PrintReadyIndicator>
-                                                        ) : (
-                                                            <SelectionIndicator $selected={isSelected} aria-hidden="true">
-                                                                {isSelected && <IoCheckmark />}
-                                                            </SelectionIndicator>
-                                                        )}
+                                                        <SelectionIndicator $selected={isSelected} aria-hidden="true">
+                                                            {isSelected && <IoCheckmark />}
+                                                        </SelectionIndicator>
                                                     </SizeOption>
                                                 );
                                             })}
@@ -3260,18 +3516,29 @@ const PosterEditor = forwardRef(({ albumID, handleClickBack, model, modelParams,
                                     )}
 
                                     <ExportFooter>
-                                        <ExportSummary>
-                                            {t('EXPORT_Summary', {
+                                        {selectedNeedsUnlock ? (
+                                            <PrintReadyOffer>
+                                                <PrintReadyEyebrow>{t('EXPORT_PrintReadyLabel')}</PrintReadyEyebrow>
+                                                <PrintReadyBenefits>{t('EXPORT_PrintReadyBenefits')}</PrintReadyBenefits>
+                                                <PrintReadyReexports>{t('EXPORT_PrintReadyReexports')}</PrintReadyReexports>
+                                                <PrintReadyPrice>{t('EXPORT_PrintReadyPrice', { price: printReadyPrice })}</PrintReadyPrice>
+                                            </PrintReadyOffer>
+                                        ) : (
+                                            <ExportSummary>{t('EXPORT_Summary', {
                                                 format: t(EXPORT_FORMATS.find((format) => format.value === exportFormat)?.labelKey),
                                                 details: t(EXPORT_SIZES.find((size) => size.scale === exportScale)?.summaryKey),
-                                            })}
-                                        </ExportSummary>
+                                            })}</ExportSummary>
+                                        )}
                                         <ExportDownloadButton
                                             type="button"
-                                            onClick={() => requestExport(exportFormat, exportScale)}
-                                            disabled={generateExport || checkoutLoading}
+                                            onClick={selectedNeedsUnlock ? handlePrintReadyUnlockClick : () => requestExport(exportFormat, exportScale)}
+                                            disabled={generateExport || checkoutLoading || isCheckingPrintReadyAccess}
                                         >
-                                            {t('EXPORT_DownloadButton')}
+                                            {isCheckingPrintReadyAccess
+                                                ? t('Loading')
+                                                : selectedNeedsUnlock
+                                                ? t('EXPORT_UnlockPrintReady', { price: printReadyPrice })
+                                                : t('EXPORT_DownloadButton')}
                                         </ExportDownloadButton>
                                     </ExportFooter>
                                 </ExportContainer>

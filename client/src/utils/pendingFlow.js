@@ -1,3 +1,6 @@
+import { canonicalPathname } from '../seo/metadata.js'
+import { getExportPolicy } from './exportPolicy.js'
+
 const STORAGE_KEY = 'posterfy_pending_flow'
 const OAUTH_RESUME_KEY = 'posterfy_oauth_resume'
 const VERSION = 1
@@ -15,7 +18,7 @@ const createFlowId = () => {
 
 const isSafeReturnPath = (value) => {
   if (value === '/') return true
-  return typeof value === 'string' && /^\/p\/[a-f\d]{24}$/i.test(value)
+  return typeof value === 'string' && /^\/p\/[a-f\d]{24}\/?$/i.test(value)
 }
 
 const isValidFlow = (flow) => {
@@ -30,7 +33,7 @@ const isValidFlow = (flow) => {
     return flow.action.visibility === 'public' || flow.action.visibility === 'private'
   }
 
-  return ['png', 'pdf'].includes(flow.action.format) && [1, 1.5].includes(flow.action.scale)
+  return getExportPolicy(flow.action.format, flow.action.scale)?.tier === 'print_ready'
 }
 
 export const readPendingFlow = () => {
@@ -141,7 +144,7 @@ export const clearPendingOAuthFlow = (flowId) => {
 
 export const getPendingFlowReturnUrl = (flow) => {
   if (!flow || !isValidFlow(flow)) return null
-  const url = new URL(flow.returnTo, window.location.origin)
+  const url = new URL(canonicalPathname(flow.returnTo), window.location.origin)
   url.searchParams.set('resume', flow.flowId)
   return url.toString()
 }

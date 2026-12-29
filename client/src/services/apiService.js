@@ -72,7 +72,17 @@ class ApiService {
   async publishPoster({ spotifyAlbumId, albumName, artistsName, releaseDate, posterJson, visibility = 'public', albumNameOriginal, artistsNameOriginal, albumMetadata }) {
     return this.request('/api/posters', {
       method: 'POST',
-      body: JSON.stringify({ spotifyAlbumId, albumName, artistsName, releaseDate, posterJson, visibility, albumNameOriginal, artistsNameOriginal, albumMetadata })
+      body: JSON.stringify({
+        spotifyAlbumId,
+        albumName,
+        artistsName,
+        releaseDate,
+        posterJson,
+        visibility,
+        albumNameOriginal,
+        artistsNameOriginal,
+        ...(albumMetadata == null ? {} : { albumMetadata })
+      })
     })
   }
 
@@ -90,6 +100,10 @@ class ApiService {
 
   async getPrintUnlock(albumId) {
     return this.request(`/api/print-ready/albums/${encodeURIComponent(albumId)}`)
+  }
+
+  async getPrintReadyPurchases() {
+    return this.request('/api/print-ready/purchases', { cache: 'no-store' })
   }
 
   async createPrintReadyCheckout(data) {
@@ -151,8 +165,9 @@ class ApiService {
     })
   }
 
-  async getUserPosters({ page = 1, limit = 20 } = {}) {
-    return this.request(`/api/user/posters?page=${page}&limit=${limit}`)
+  async getUserPosters({ page = 1, limit = 20, q = '', visibility = 'all' } = {}) {
+    const params = new URLSearchParams({ page, limit, q, visibility })
+    return this.request(`/api/user/posters?${params}`)
   }
 
   async getUserFavorites({ page = 1, limit = 20 } = {}) {
@@ -195,8 +210,9 @@ class ApiService {
     return this.request(`/api/community/albums/${spotifyAlbumId}?page=${page}&limit=${limit}`)
   }
 
-  async getUserPublicProfile(username, { page = 1, limit = 20 } = {}) {
-    return this.request(`/api/community/users/${username}?page=${page}&limit=${limit}`)
+  async getUserPublicProfile(username, { page = 1, limit = 20, q = '' } = {}) {
+    const params = new URLSearchParams({ page, limit, q })
+    return this.request(`/api/community/users/${encodeURIComponent(username)}?${params}`)
   }
 
   async getUserPublicStats(username) {

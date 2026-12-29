@@ -4,8 +4,10 @@ import Favorite from '../models/favorite.js'
 import AdminLog from '../models/adminLog.js'
 import Payment from '../models/payment.js'
 import PrintUnlock from '../models/printUnlock.js'
+import PrintReadyAccountGrant from '../models/printReadyAccountGrant.js'
 import BadgeService from '../services/badgeService.js'
 import PrintReadyService from '../services/printReadyService.js'
+import * as SupportService from '../services/supportService.js'
 import { cacheGet, cacheSet } from '../utils/cache.js'
 import mongoose from 'mongoose'
 import { readFileSync } from 'fs'
@@ -19,6 +21,9 @@ try { apiVersion = JSON.parse(readFileSync(join(__dirname, '../../package.json')
 
 const OVERVIEW_TTL = 5 * 60 * 1000
 const HEALTH_TTL = 60 * 1000
+const COMMERCE_OVERVIEW_TTL = 60 * 1000
+const CONFIRMED_PAYMENT_STATUSES = ['paid', 'partially_refunded', 'refunded']
+const COMMERCE_PERIODS = new Set(['7', '30', '90', 'all'])
 
 const escapedRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -32,6 +37,24 @@ const commerceUserIds = async (search) => {
     ]
   }).select('_id').limit(100).lean()
   return users.map(user => user._id)
+}
+
+export const findCommerceUser = async (identifier) => {
+  const value = String(identifier || '').trim()
+  if (!value) return null
+  const normalized = value.startsWith('@') ? value.slice(1) : value
+  if (!normalized) return null
+
+  const filter = mongoose.Types.ObjectId.isValid(normalized)
+    ? { _id: normalized }
+    : {
+        $or: [
+          { email: normalized.toLowerCase() },
+          { username: normalized.toLowerCase() }
+        ]
+      }
+
+  return User.findOne({ ...filter, status: 'active' }).select('_id name username email')
 }
 
 const recalculateFavoriteMetrics = async (posterIds) => {
@@ -83,6 +106,386 @@ const recalculateFavoriteMetrics = async (posterIds) => {
 }
 
 class AdminController {
+  async listSupportEmails(req, res) {
+    try {
+      res.json({ emails: await SupportService.listSupportEmails() })
+    } catch (error) {
+      console.error('Could not list support emails', { error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not load support emails' })
+    }
+  }
+
+  async getSupportEmail(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      res.json({ email: await SupportService.getSupportEmail(req.params.emailId) })
+    } catch (error) {
+      console.error('Could not load support email', { emailId: req.params.emailId, error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not load support email' })
+    }
+  }
+
+  async getSupportThread(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      res.json(await SupportService.getSupportThread(req.params.emailId, req.query.source))
+    } catch (error) {
+      console.error('Could not load support thread', { emailId: req.params.emailId, error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not load support thread' })
+    }
+  }
+
+  async replyToSupportEmail(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      const result = await SupportService.replyToSupportEmail(
+        req.params.emailId,
+        req.body.message.trim(),
+        req.body.source
+      )
+      res.json({ message: 'Reply sent', id: result.id })
+    } catch (error) {
+      console.error('Could not send support reply', { emailId: req.params.emailId, error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not send support reply' })
+    }
+  }
+
+  async listSentEmails(req, res) {
+    try {
+      res.json({ emails: await SupportService.listSentEmails() })
+    } catch (error) {
+      console.error('Could not list sent emails', { error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not load sent emails' })
+    }
+  }
+
+  async getSentEmail(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      res.json({ email: await SupportService.getSentEmail(req.params.emailId) })
+    } catch (error) {
+      console.error('Could not load sent email', { emailId: req.params.emailId, error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not load sent email' })
+    }
+  }
+
+  async sendSupportEmail(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    const { sender, to, subject, mode, message } = req.body
+    try {
+      const result = await SupportService.sendSupportEmail({
+        sender,
+        to: to.trim(),
+        subject: subject.trim(),
+        mode,
+        message: message.trim()
+      })
+      res.json({ message: 'Email sent', id: result.id })
+    } catch (error) {
+      console.error('Could not send email', { error: error.message })
+      res.status(error.status || 502).json({ error: 'Could not send email' })
+    }
+  }
+
+  async commerceOverview(req, res) {
+    try {
+      const requestedPeriod = String(req.query.period || '30').toLowerCase()
+      const period = COMMERCE_PERIODS.has(requestedPeriod) ? requestedPeriod : '30'
+      const periodDays = period === 'all' ? null : parseInt(period)
+      const cacheKey = `admin:commerce:overview:${period}`
+      const cached = cacheGet(cacheKey)
+      if (cached) return res.json(cached)
+
+      const now = new Date()
+      const d7 = new Date(now - 7 * 24 * 60 * 60 * 1000)
+      const d30 = new Date(now - 30 * 24 * 60 * 60 * 1000)
+      const fallbackPeriodStart = new Date(now - (periodDays || 30) * 24 * 60 * 60 * 1000)
+      const confirmedFilter = { paymentStatus: { $in: CONFIRMED_PAYMENT_STATUSES } }
+      const firstPayment = period === 'all'
+        ? await Payment.findOne(confirmedFilter)
+          .sort({ fulfilledAt: 1, createdAt: 1 })
+          .select('fulfilledAt createdAt')
+          .lean()
+        : null
+      const periodStart = firstPayment?.fulfilledAt || firstPayment?.createdAt || fallbackPeriodStart
+
+      const [
+        totalAgg,
+        todayAgg,
+        last7Agg,
+        last30Agg,
+        dailySales,
+        customers,
+        activeUnlocks,
+        revokedUnlocks,
+        activeAccountGrants,
+        revokedAccountGrants,
+        openCheckouts,
+        failedCheckouts,
+        recentPayments,
+        topAlbums,
+        topCustomers
+      ] = await Promise.all([
+        Payment.aggregate([
+          { $match: { ...confirmedFilter, fulfilledAt: { $gte: periodStart } } },
+          {
+            $group: {
+              _id: '$currency',
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' },
+              refundedSales: {
+                $sum: { $cond: [{ $in: ['$paymentStatus', ['partially_refunded', 'refunded']] }, 1, 0] }
+              }
+            }
+          },
+          { $sort: { grossRevenue: -1 } }
+        ]),
+        Payment.aggregate([
+          {
+            $match: {
+              ...confirmedFilter,
+              fulfilledAt: { $gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) }
+            }
+          },
+          {
+            $group: {
+              _id: '$currency',
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' }
+            }
+          }
+        ]),
+        Payment.aggregate([
+          { $match: { ...confirmedFilter, fulfilledAt: { $gte: d7 } } },
+          {
+            $group: {
+              _id: '$currency',
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' }
+            }
+          }
+        ]),
+        Payment.aggregate([
+          { $match: { ...confirmedFilter, fulfilledAt: { $gte: periodStart } } },
+          {
+            $group: {
+              _id: '$currency',
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' }
+            }
+          }
+        ]),
+        Payment.aggregate([
+          { $match: { ...confirmedFilter, fulfilledAt: { $gte: d30 } } },
+          {
+            $group: {
+              _id: {
+                day: { $dateToString: { format: '%Y-%m-%d', date: '$fulfilledAt' } },
+                currency: '$currency'
+              },
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' },
+              customers: { $addToSet: '$userId' }
+            }
+          },
+          { $sort: { '_id.day': 1 } }
+        ]),
+        Payment.distinct('userId', { ...confirmedFilter, userId: { $ne: null } }),
+        PrintUnlock.countDocuments({ active: true }),
+        PrintUnlock.countDocuments({ active: false }),
+        PrintReadyAccountGrant.countDocuments({ active: true }),
+        PrintReadyAccountGrant.countDocuments({ active: false }),
+        Payment.countDocuments({ checkoutOpen: true, checkoutStatus: { $in: ['creating', 'open'] } }),
+        Payment.countDocuments({
+          $or: [
+            { checkoutStatus: 'failed' },
+            { paymentStatus: 'failed' }
+          ]
+        }),
+        Payment.find(confirmedFilter)
+          .sort({ fulfilledAt: -1, createdAt: -1 })
+          .limit(8)
+          .populate('userId', 'name username email')
+          .select('userId album amountTotal amountRefunded currency paymentStatus fulfilledAt createdAt')
+          .lean(),
+        Payment.aggregate([
+          { $match: confirmedFilter },
+          {
+            $group: {
+              _id: {
+                providerAlbumId: '$album.providerAlbumId',
+                albumName: '$album.albumName',
+                artistNames: '$album.artistNames',
+                currency: '$currency'
+              },
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' }
+            }
+          },
+          { $sort: { grossRevenue: -1, sales: -1 } },
+          { $limit: 6 }
+        ]),
+        Payment.aggregate([
+          { $match: { ...confirmedFilter, userId: { $ne: null }, fulfilledAt: { $gte: periodStart } } },
+          {
+            $group: {
+              _id: {
+                userId: '$userId',
+                currency: '$currency'
+              },
+              sales: { $sum: 1 },
+              grossRevenue: { $sum: '$amountTotal' },
+              refundedAmount: { $sum: '$amountRefunded' },
+              lastPurchaseAt: { $max: '$fulfilledAt' }
+            }
+          },
+          { $sort: { grossRevenue: -1, sales: -1 } },
+          { $limit: 6 },
+          {
+            $lookup: {
+              from: 'users',
+              localField: '_id.userId',
+              foreignField: '_id',
+              as: 'user'
+            }
+          },
+          { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } }
+        ])
+      ])
+
+      const primaryCurrency = totalAgg[0]?._id || 'usd'
+      const mapTotals = (rows) => {
+        const row = rows.find(item => item._id === primaryCurrency) || rows[0]
+        if (!row) return { sales: 0, grossRevenue: 0, refundedAmount: 0, netRevenue: 0 }
+        return {
+          currency: row._id || primaryCurrency,
+          sales: row.sales || 0,
+          grossRevenue: row.grossRevenue || 0,
+          refundedAmount: row.refundedAmount || 0,
+          refundedSales: row.refundedSales || 0,
+          netRevenue: Math.max(0, (row.grossRevenue || 0) - (row.refundedAmount || 0))
+        }
+      }
+
+      const totals = mapTotals(totalAgg)
+      const buildDailyRange = () => {
+        const byDay = new Map(dailySales
+          .filter(item => item._id.currency === primaryCurrency)
+          .map(item => [item._id.day, item]))
+        const chartStart = new Date(periodStart)
+        chartStart.setHours(0, 0, 0, 0)
+        const todayStart = new Date(now)
+        todayStart.setHours(0, 0, 0, 0)
+        const dayCount = Math.max(1, Math.floor((todayStart - chartStart) / (24 * 60 * 60 * 1000)) + 1)
+        return Array.from({ length: dayCount }, (_, index) => {
+          const day = new Date(chartStart)
+          day.setDate(chartStart.getDate() + index)
+          const key = day.toISOString().slice(0, 10)
+          const item = byDay.get(key)
+          const customersForDay = item?.customers?.filter(Boolean)?.length || 0
+          return {
+            day: key,
+            sales: item?.sales || 0,
+            grossRevenue: item?.grossRevenue || 0,
+            refundedAmount: item?.refundedAmount || 0,
+            netRevenue: Math.max(0, (item?.grossRevenue || 0) - (item?.refundedAmount || 0)),
+            customers: customersForDay
+          }
+        })
+      }
+
+      const dailyRange = buildDailyRange()
+      const periodTotals = dailyRange.reduce((acc, item) => ({
+        sales: acc.sales + item.sales,
+        grossRevenue: acc.grossRevenue + item.grossRevenue,
+        refundedAmount: acc.refundedAmount + item.refundedAmount,
+        netRevenue: acc.netRevenue + item.netRevenue,
+        customers: acc.customers + item.customers
+      }), { sales: 0, grossRevenue: 0, refundedAmount: 0, netRevenue: 0, customers: 0 })
+
+      const data = {
+        currency: primaryCurrency,
+        period,
+        periodDays,
+        periodStart: periodStart.toISOString(),
+        cachedAt: now.toISOString(),
+        totals: {
+          ...totals,
+          uniqueCustomers: customers.length,
+          averageOrderValue: totals.sales ? Math.round(totals.grossRevenue / totals.sales) : 0,
+          revenuePerCustomer: customers.length ? Math.round(totals.netRevenue / customers.length) : 0,
+          refundRate: totals.grossRevenue ? Math.round((totals.refundedAmount / totals.grossRevenue) * 1000) / 10 : 0
+        },
+        periods: {
+          today: mapTotals(todayAgg),
+          last7d: mapTotals(last7Agg),
+          last30d: mapTotals(last30Agg),
+          selected: {
+            currency: primaryCurrency,
+            ...periodTotals
+          }
+        },
+        checkouts: {
+          open: openCheckouts,
+          failed: failedCheckouts
+        },
+        entitlements: {
+          activeUnlocks,
+          revokedUnlocks,
+          activeAccountGrants,
+          revokedAccountGrants
+        },
+        dailySales: dailyRange,
+        totalsByCurrency: totalAgg.map(row => ({
+          currency: row._id || primaryCurrency,
+          sales: row.sales || 0,
+          grossRevenue: row.grossRevenue || 0,
+          refundedAmount: row.refundedAmount || 0,
+          netRevenue: Math.max(0, (row.grossRevenue || 0) - (row.refundedAmount || 0))
+        })),
+        recentPayments,
+        topAlbums: topAlbums.map(item => ({
+          providerAlbumId: item._id.providerAlbumId,
+          albumName: item._id.albumName,
+          artistNames: item._id.artistNames || [],
+          currency: item._id.currency || primaryCurrency,
+          sales: item.sales || 0,
+          grossRevenue: item.grossRevenue || 0,
+          refundedAmount: item.refundedAmount || 0,
+          netRevenue: Math.max(0, (item.grossRevenue || 0) - (item.refundedAmount || 0))
+        })),
+        topCustomers: topCustomers.map(item => ({
+          userId: item._id.userId,
+          username: item.user?.username || '',
+          email: item.user?.email || '',
+          currency: item._id.currency || primaryCurrency,
+          sales: item.sales || 0,
+          grossRevenue: item.grossRevenue || 0,
+          refundedAmount: item.refundedAmount || 0,
+          netRevenue: Math.max(0, (item.grossRevenue || 0) - (item.refundedAmount || 0)),
+          lastPurchaseAt: item.lastPurchaseAt || null
+        }))
+      }
+
+      cacheSet(cacheKey, data, COMMERCE_OVERVIEW_TTL)
+      res.json(data)
+    } catch (error) {
+      console.error('Failed to load commerce overview:', error)
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  }
+
   async listPayments(req, res) {
     try {
       const { page = 1, limit = 30, search = '', status = '' } = req.query
@@ -164,9 +567,10 @@ class AdminController {
     const errors = validationResult(req)
     if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
     try {
-      const { userId, albumId, reason } = req.body
-      const targetUser = await User.findOne({ _id: userId, status: 'active' }).select('_id')
+      const { albumId, reason } = req.body
+      const targetUser = await findCommerceUser(req.body.user || req.body.userId)
       if (!targetUser) return res.status(404).json({ error: 'User not found' })
+      const userId = targetUser._id
 
       const album = await PrintReadyService.resolveAlbum({ albumId, userId: req.user.id, isAdmin: true })
       const unlock = await PrintUnlock.findOneAndUpdate(
@@ -235,6 +639,173 @@ class AdminController {
       res.json({ unlock })
     } catch (error) {
       console.error('Failed to revoke Print-Ready unlock:', error)
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  }
+
+  async listPrintReadyAccountGrants(req, res) {
+    try {
+      const { page = 1, limit = 30, search = '', state = '' } = req.query
+      const safeLimit = Math.min(Math.max(parseInt(limit) || 30, 1), 100)
+      const safePage = Math.max(parseInt(page) || 1, 1)
+      const filter = {}
+      if (state === 'active') filter.active = true
+      if (state === 'revoked') filter.active = false
+
+      if (search.trim()) {
+        const term = search.trim()
+        const userIds = await commerceUserIds(term)
+        const escaped = escapedRegex(term)
+        filter.$or = [
+          { userId: { $in: userIds } },
+          { grantReason: { $regex: escaped, $options: 'i' } },
+          { revocationReason: { $regex: escaped, $options: 'i' } }
+        ]
+        if (mongoose.Types.ObjectId.isValid(term)) filter.$or.push({ _id: term })
+      }
+
+      const [grants, total] = await Promise.all([
+        PrintReadyAccountGrant.find(filter)
+          .sort({ active: -1, updatedAt: -1 })
+          .skip((safePage - 1) * safeLimit)
+          .limit(safeLimit)
+          .populate('userId', 'name username email')
+          .populate('grantedBy revokedBy', 'name username')
+          .lean(),
+        PrintReadyAccountGrant.countDocuments(filter)
+      ])
+      res.json({ grants, total, page: safePage, hasMore: safePage * safeLimit < total })
+    } catch (error) {
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  }
+
+  async grantPrintReadyAccountAccess(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      const reason = req.body.reason.trim()
+      const targetUser = await findCommerceUser(req.body.user || req.body.userId)
+      if (!targetUser) return res.status(404).json({ error: 'User not found' })
+
+      const grant = await PrintReadyAccountGrant.findOneAndUpdate(
+        { userId: targetUser._id },
+        {
+          $set: {
+            scope: 'all_albums',
+            active: true,
+            grantedAt: new Date(),
+            grantedBy: req.user.id,
+            grantReason: reason,
+            revokedAt: null,
+            revokedBy: null,
+            revocationReason: ''
+          },
+          $setOnInsert: {
+            userId: targetUser._id,
+            useCount: 0
+          }
+        },
+        { upsert: true, new: true }
+      ).populate('userId', 'name username email')
+
+      await AdminLog.create({
+        adminId: req.user.id,
+        action: 'grant_print_ready_account_access',
+        targetType: 'print_ready_account_grant',
+        targetId: grant._id,
+        details: {
+          userId: targetUser._id,
+          username: targetUser.username,
+          email: targetUser.email,
+          reason
+        },
+        ip: req.ip || ''
+      })
+      res.json({ grant })
+    } catch (error) {
+      console.error('Failed to grant Print-Ready account access:', error)
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  }
+
+  async revokePrintReadyAccountAccess(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      const reason = req.body.reason.trim()
+      const grant = await PrintReadyAccountGrant.findByIdAndUpdate(
+        req.params.id,
+        {
+          $set: {
+            active: false,
+            revokedAt: new Date(),
+            revokedBy: req.user.id,
+            revocationReason: reason
+          }
+        },
+        { new: true }
+      ).populate('userId', 'name username email')
+      if (!grant) return res.status(404).json({ error: 'Print-Ready account access not found' })
+
+      await AdminLog.create({
+        adminId: req.user.id,
+        action: 'revoke_print_ready_account_access',
+        targetType: 'print_ready_account_grant',
+        targetId: grant._id,
+        details: {
+          userId: grant.userId?._id || grant.userId,
+          username: grant.userId?.username,
+          email: grant.userId?.email,
+          reason
+        },
+        ip: req.ip || ''
+      })
+      res.json({ grant })
+    } catch (error) {
+      console.error('Failed to revoke Print-Ready account access:', error)
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  }
+
+  async restorePrintReadyAccountAccess(req, res) {
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg })
+    try {
+      const reason = req.body.reason.trim()
+      const grant = await PrintReadyAccountGrant.findByIdAndUpdate(
+        req.params.id,
+        {
+          $set: {
+            active: true,
+            grantedAt: new Date(),
+            grantedBy: req.user.id,
+            grantReason: reason,
+            revokedAt: null,
+            revokedBy: null,
+            revocationReason: ''
+          }
+        },
+        { new: true }
+      ).populate('userId', 'name username email')
+      if (!grant) return res.status(404).json({ error: 'Print-Ready account access not found' })
+
+      await AdminLog.create({
+        adminId: req.user.id,
+        action: 'restore_print_ready_account_access',
+        targetType: 'print_ready_account_grant',
+        targetId: grant._id,
+        details: {
+          userId: grant.userId?._id || grant.userId,
+          username: grant.userId?.username,
+          email: grant.userId?.email,
+          reason
+        },
+        ip: req.ip || ''
+      })
+      res.json({ grant })
+    } catch (error) {
+      console.error('Failed to restore Print-Ready account access:', error)
       res.status(500).json({ error: 'Internal server error' })
     }
   }
@@ -692,6 +1263,7 @@ class AdminController {
 
       await Poster.deleteMany({ authorId: user._id })
       await PrintUnlock.deleteMany({ userId: user._id })
+      await PrintReadyAccountGrant.deleteMany({ userId: user._id })
       await Payment.updateMany(
         { userId: user._id },
         { $set: { userId: null, checkoutOpen: false, accountDeletedAt: new Date() } }
