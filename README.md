@@ -1,377 +1,270 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/avictormorais/posterfy/main/client/public/ico.png" width="150" height="150" alt="Posterfy Logo">
+  <img src="https://raw.githubusercontent.com/avictormorais/posterfy/main/client/public/ico.png" width="150" height="150" alt="Posterfy logo">
 </p>
 
 <div align="center">
-    <h1>Posterfy</h1>
-  
-  **Create stunning posters of your favorite albums powered by Spotify's API**
-  
-  **Full-stack web application with user authentication, profile management, and poster creation**
-  
-  [![License: CC BY-NC-ND 4.0](https://img.shields.io/badge/License-CC%20BY--NC--ND%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-nd/4.0/)
-  [![Live Demo](https://img.shields.io/badge/Live-Demo-blue)](https://posterfy.pics/)
-  [![GitHub stars](https://img.shields.io/github/stars/avictormorais/posterfy)](https://github.com/avictormorais/posterfy/stargazers)
+  <h1>Posterfy</h1>
+  <p>Create custom posters for your favorite albums.</p>
+  <p>
+    <a href="https://posterfy.pics/">Live application</a> ·
+    <a href="https://github.com/avictormorais/posterfy/issues">Issues</a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/License-CC%20BY--NC--ND%204.0-lightgrey.svg" alt="CC BY-NC-ND 4.0 license">
+  </p>
 </div>
 
-## 🔭 **Overview**
+Posterfy is a full-stack web application for searching Spotify albums and turning their metadata and artwork into personalized posters. The editor runs in the React frontend, while the Express API provides authentication, persistence, community features, administration and Print Ready purchase access.
 
-Posterfy is a full-stack web application that allows users to create visually appealing posters for their favorite music albums. Built with a modern architecture featuring:
+The project keeps the existing Posterfy experience: a responsive, multilingual poster editor with templates, visual controls, profiles and a community gallery.
 
-- **Frontend**: React-based SPA with responsive design and multilingual support
-- **Backend**: Node.js/Express API with OAuth authentication (Google & Spotify)
-- **Database**: MongoDB for user management and data persistence
-- **Integration**: Spotify Web API for album data and artwork
+## Main features
 
-Powered by Spotify's free API, Posterfy enables users to search for albums, gather album data, and organize the information into custom posters using the **HTML Canvas** element.
+- Search Spotify albums and use their artwork, artist and release information in a poster.
+- Customize poster models, cover presentation, colors, text, signatures and other editor options.
+- Preview and export posters as image files; the editor also supports PDF export and poster JSON import/export.
+- Save posters to an account, change their visibility, edit them later and record views, downloads, edits and favorites.
+- Browse public posters through the Community, including album pages, search, trending albums, top users and user search.
+- Create public profiles with poster collections, pinned posters, favorites and statistics.
+- Sign in with Google or Spotify OAuth. Account-specific API operations use JWT authentication and the server also maintains Passport sessions.
+- Use the Print Ready flow for the export options exposed by the current export policy, with Stripe Checkout, webhook fulfillment and account/album access checks.
+- Use the responsive interface on desktop and mobile browsers, with English, Portuguese, Spanish and Chinese translations available in the frontend.
+- Access authenticated administration routes and the protected API documentation at `/docs`.
 
-This project is educational, non-commercial, and fully open to contributions. All rights to the images and data are owned by Spotify and the respective artists.
+## Editor
 
-## 🏗️ **Architecture**
+The editor is implemented under `client/src/components/PosterEditor/`. It includes:
 
-```
-Posterfy
-├── client/          # React frontend (Vite)
+- poster model selection (`Basic`, `Frame`, `FullCover` and `Standart`);
+- cover, color, poster information and artist-signature controls;
+- canvas preview and export controls;
+- PNG/JPG export options and PDF export through `jspdf`;
+- JSON export and import for poster data;
+- watermark and Print Ready export policy handling.
+
+The current UI determines which format and size require Print Ready access. The backend validates the corresponding access for protected Print Ready and checkout operations.
+
+## Community, profiles and gallery
+
+Saved posters can be public or private. Public posters are available through the community endpoints and the frontend gallery. The profile page exposes a user's public information, poster collection, pinned poster, favorites and usage statistics. Community discovery includes poster listing, album poster pages, user search, trending albums and ranked users.
+
+## Authentication and integrations
+
+The backend uses Passport strategies for Google and Spotify OAuth. OAuth callbacks are served at `/auth/google/callback` and `/auth/spotify/callback`, using `SERVER_URL` as their base URL. The resulting account is used by the JWT-protected API routes.
+
+The application integrates with:
+
+- Spotify Web API for album search and album metadata/artwork;
+- Google OAuth 2.0 and Spotify OAuth for sign-in;
+- MongoDB through Mongoose for users, posters, payments, favorites, unlocks and sessions;
+- Stripe Checkout and Stripe webhooks for Print Ready purchases;
+- Resend for support and transactional email flows when configured;
+- Google Analytics 4 when a measurement ID is provided.
+
+The API exposes these route groups:
+
+| Route | Purpose |
+| --- | --- |
+| `/auth` | OAuth login, callbacks, logout and current-user access |
+| `/api/user` | Profile, account, user posters, favorites and statistics |
+| `/api/posters` | Poster creation, retrieval, editing, visibility and engagement |
+| `/api/community` | Public poster and profile discovery |
+| `/api/print-ready` | Offer, checkout, purchase status and export access |
+| `/api/admin` | Protected administration and operational views |
+| `/webhooks/stripe` | Stripe event processing for Print Ready payments |
+| `/docs` | Authenticated Swagger UI for the REST API |
+
+## Export and Print Ready
+
+The editor can export poster images and PDF files according to the active export policy. It also supports poster JSON files for moving editable poster data between sessions.
+
+Print Ready is an account-linked paid unlock handled by the backend. The flow creates a Stripe Checkout session, verifies the payment through Stripe events and records the resulting access for the relevant album/account. Keep Stripe credentials and webhook configuration only in the server environment.
+
+## Technology stack
+
+### Frontend
+
+- React 18 and React Router
+- Vite
+- Styled Components
+- `i18next` and `react-i18next`
+- Lenis for smooth scrolling
+- Three.js, `@react-three/fiber` and `@react-three/drei` for 3D poster views
+- `jspdf` for PDF export
+- `react-icons`, `react-colorful`, `react-country-flag` and `color-thief-react`
+- Vite PWA plugin
+
+### Backend
+
+- Node.js with Express 5
+- MongoDB with Mongoose 8
+- Passport, `passport-google-oauth20` and `passport-spotify`
+- JWT, `bcryptjs`, `express-session` and a Mongo-backed session store
+- `express-validator` and `express-rate-limit`
+- Stripe, Resend, Swagger UI and `dotenv`
+
+## Architecture and project organization
+
+The browser serves the Vite React single-page application. The frontend calls the Express API for account, poster, community and Print Ready operations. The API connects to MongoDB and to the configured third-party integrations.
+
+```text
+Posterfy/
+├── client/                 # React + Vite frontend
+│   ├── public/             # Static assets, manifest and SEO/public files
+│   ├── scripts/            # Build and deployment helpers
 │   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── contexts/
-│   │   └── services/
-│   └── public/
-├── server/          # Node.js backend (Express)
+│   │   ├── assets/         # Images and 3D assets
+│   │   ├── components/     # Editor, gallery, community and shared UI
+│   │   ├── config/         # API and policy configuration
+│   │   ├── contexts/       # Auth, theme, transitions and Print Ready state
+│   │   ├── hooks/          # Reusable React hooks
+│   │   ├── i18n/           # Translation setup
+│   │   ├── pages/          # Home, login, profile, dashboard, admin and legal pages
+│   │   ├── seo/            # Route metadata
+│   │   ├── services/       # API, analytics, signatures and admin services
+│   │   └── utils/          # Export, URL, flow and formatting helpers
+│   ├── test/               # Frontend tests
+│   └── package.json
+├── server/                 # Express + MongoDB backend
 │   ├── src/
-│   │   ├── controllers/
-│   │   ├── models/
-│   │   ├── routes/
-│   │   ├── services/
-│   │   └── middlewares/
+│   │   ├── config/         # Passport, Swagger and policy configuration
+│   │   ├── controllers/    # HTTP handlers
+│   │   ├── emails/         # Email templates
+│   │   ├── middlewares/    # Authentication, rate limiting and audit middleware
+│   │   ├── models/         # Mongoose models
+│   │   ├── routes/         # API route groups
+│   │   ├── services/       # Domain and integration services
+│   │   └── utils/          # JWT, session, cache and metadata helpers
+│   ├── test/               # Backend tests
 │   └── package.json
 └── README.md
 ```
 
-## 🖼️ Demo
+## Requirements
 
-<div align="center">
-  <img src="https://raw.githubusercontent.com/avictormorais/posterfy/main/client/src/assets/albuns.png" alt="Posterfy Example Posters" width="80%">
-  <p><em>Examples of posters created with Posterfy</em></p>
-</div>
+- Node.js and npm. The package manifests do not pin a Node.js version; use a current LTS release compatible with the dependencies.
+- A MongoDB instance, local or hosted (for example, MongoDB Atlas).
+- Spotify Developer credentials for the album integration and Spotify OAuth.
+- Google OAuth credentials if Google sign-in is enabled.
+- Stripe credentials and a configured webhook if Print Ready is enabled.
+- Resend credentials only if email delivery features are enabled.
 
-## 🔧 **How It Works**
+## Local installation
 
-### User Journey
-1️⃣ **Authentication**: Users sign in with Google or Spotify OAuth for secure access.
+Clone the repository and install each application independently:
 
-2️⃣ **Profile Management**: Create and manage user profiles with unique usernames.
-
-3️⃣ **Album Search**: Users enter the name of the album they want to create a poster for.
-
-4️⃣ **Album Selection**: Posterfy displays search results from Spotify's database, and users select their desired album.
-
-5️⃣ **Data Gathering**: Once the album is selected, Posterfy fetches all the necessary data and images from Spotify's Web API.
-
-6️⃣ **Poster Customization**: Users can customize poster layouts, colors, fonts, and styling options.
-
-7️⃣ **Visual Organization**: The gathered data is then visually organized into a custom layout using the HTML Canvas element.
-
-8️⃣ **Poster Generation**: Finally, a rendered image of the poster is generated, which the user can save or share.
-
----
-
-## ❓ **FAQ**
-
-**Q: Do I need to create an account to use Posterfy?**  
-No, you don't need a Spotify account to create posters. However, developers need Spotify API credentials to run the app locally.
-
-**Q: Can I use Posterfy without a Spotify account?**  
-A: You can sign in with Google, but you'll need Spotify API credentials to run the app locally for development.
-
-**Q: Is it possible to create a poster with a custom album?**  
-A: Currently, Posterfy only supports albums from Spotify's database. Custom albums are not supported yet.
-
-**Q: What file format can I export the poster in?**  
-A: Posters can be exported as PNG images.
-
-**Q: Can I change my username after creating my account?**  
-A: Yes, you can update your profile information including your username from the dashboard.
-
-### Ways to Contribute
-
-- 🐛 **Bug Reports**: Found a bug? [Open an issue](https://github.com/avictormorais/posterfy/issues)
-- 💡 **Feature Requests**: Have an idea? We'd love to hear it!
-- 🌐 **Translations**: Help make Posterfy available in more languages
-- 📖 **Documentation**: Improve our docs and examples
-- 🎨 **Design**: Contribute new poster templates and styles
-
-### Code Guidelines
-
-- Follow the existing code style and conventions
-- Write clear, descriptive commit messages
-- Add tests for new features when applicable
-- Update documentation as needed
-
-## 🎉 Acknowledgments
-
-Special thanks to all contributors who have helped make Posterfy better:
-
-- [**debug420**](https://github.com/debug420) - For valuable improvements and feature contributions
-- All beta testers and community members providing feedbacks
-</details>
-
-<details>
-<summary><strong>Can I create posters for custom/local albums?</strong></summary>
-<br>
-Currently, Posterfy only supports albums available in Spotify's database. Support for custom albums may be added in future versions.
-</details>
-
-<details>
-<summary><strong>What image formats are supported for export?</strong></summary>
-<br>
-Posters can be exported as high-quality PNG images. Additional formats may be supported in future updates.
-</details>
-
-<details>
-<summary><strong>Is there a mobile app available?</strong></summary>
-<br>
-Posterfy is a web application that works perfectly on mobile browsers. There's no dedicated mobile app at this time.
-</details>
-
-<details>
-<summary><strong>Can I use these posters commercially?</strong></summary>
-<br>
-No, this project is for educational and non-commercial use only. All album artwork and data belong to Spotify and the respective artists.
-</details>
-
-## ✨ Features
-
-### Frontend Features
-- **🔍 Smart Search**: Find any album from Spotify's vast database
-- **🎨 Multiple Templates**: Choose from various poster layouts and styles
-- **🎯 High-Quality Output**: Export posters in PNG format with crisp quality
-- **📱 Mobile Friendly**: Responsive design that works on all devices
-- **⚡ Fast Performance**: Built with React and Vite for optimal speed
-- **🌐 Multilingual**: Support for multiple languages (English, Portuguese, Spanish, Chinese)
-- **🎭 Custom Styling**: Personalize colors, fonts, and layout options
-
-### Backend Features
-- **🔐 OAuth Authentication**: Secure login with Google and Spotify
-- **� JWT Tokens**: Token-based authentication (serverless-compatible)
-- **�👤 User Management**: Profile creation and management with unique usernames
-- **🔗 Account Linking**: Link multiple OAuth providers to the same account
-- **🛡️ Session Management**: Secure JWT-based authentication
-- **📊 User Dashboard**: View and manage user profiles and account connections
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js (version 16 or higher)
-- npm or yarn package manager
-- MongoDB (local installation or cloud service like MongoDB Atlas)
-- Spotify Developer Account (for API credentials)
-- Google OAuth credentials (optional, for Google authentication)
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/avictormorais/posterfy.git
-   cd posterfy
-   ```
-
-2. **Set up the backend**
-   ```bash
-   cd server
-   npm install
-   ```
-
-3. **Configure backend environment variables**
-   
-   Create a `.env` file in the `server/` directory:
-   ```env
-   # Database
-   MONGO_URI=mongodb://localhost:27017/posterfy
-   
-   # JWT Authentication (recommended for serverless deployments)
-   JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
-   JWT_EXPIRES_IN=30d
-   
-   # Session (legacy - not used with JWT)
-   SESSION_SECRET=your-session-secret-key
-   
-   # OAuth - Google (optional)
-   GOOGLE_CLIENT_ID=your_google_client_id
-   GOOGLE_CLIENT_SECRET=your_google_client_secret
-   
-   # OAuth - Spotify
-   SPOTIFY_CLIENT_ID=your_spotify_client_id
-   SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-   
-   # Server
-   PORT=5000
-   NODE_ENV=development
-   CLIENT_URL=http://localhost:5173
-   ```
-
-4. **Set up the frontend**
-   ```bash
-   cd ../client
-   npm install
-   ```
-
-5. **Configure frontend environment variables**
-   
-   Create a `.env` file in the `client/` directory:
-   ```env
-   VITE_API_BASE_URL=http://localhost:5000
-   VITE_SPOTIFY_CLIENT_ID=your_spotify_client_id
-   ```
-
-6. **Start the backend server**
-   ```bash
-   cd ../server
-   npm start
-   ```
-   The backend will run on `http://localhost:5000`
-
-7. **Start the frontend development server**
-   ```bash
-   cd ../client
-   npm run dev
-   ```
-   The frontend will run on `http://localhost:5173`
-
-8. **Open your browser**
-   
-   Navigate to `http://localhost:5173` to see the application running.
-
-### Production Build
-
-To build both frontend and backend for production:
-
-**Frontend:**
 ```bash
-cd client
-npm run build
+git clone https://github.com/avictormorais/posterfy.git
+cd posterfy
+
+cd server
+npm install
+
+cd ../client
+npm install
 ```
 
-**Backend:**
+Create the environment files from the examples before starting the applications:
+
+```bash
+# server/.env
+cp server/.env.example server/.env
+
+# client/.env.local
+cp client/.env.example client/.env.local
+```
+
+On Windows PowerShell, use `Copy-Item server/.env.example server/.env` and `Copy-Item client/.env.example client/.env.local`.
+
+Start the backend in one terminal:
+
 ```bash
 cd server
-npm run build  # if using a build script
+npm run dev       # development with nodemon
+# npm start       # regular start
 ```
 
-The optimized frontend files will be generated in the `client/dist/` directory.
+Start the frontend in another terminal:
 
-### OAuth Configuration
+```bash
+cd client
+npm run dev
+```
 
-#### Spotify OAuth Setup
-1. Visit the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. Create a new app
-3. Add `http://localhost:5000/auth/spotify/callback` to the Redirect URIs
-4. Copy the Client ID and Client Secret to your `.env` file
+The default local URLs are `http://localhost:5000` for the API and `http://localhost:5173` for Vite. The backend waits for MongoDB before listening. Open the frontend URL in a browser after both processes are running.
 
-#### Google OAuth Setup (Optional)
-1. Visit the [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project or select an existing one
-3. Enable the Google+ API
-4. Create OAuth 2.0 credentials
-5. Add `http://localhost:5000/auth/google/callback` to the authorized redirect URIs
-6. Copy the Client ID and Client Secret to your `.env` file
+## Environment variables
 
-## 🤝 **Contributing**
+Never commit real credentials. The names below are the variables read by the current code; use placeholders in local examples and keep production values in the deployment environment.
 
-We welcome contributions to Posterfy! This is a full-stack project with opportunities in both frontend and backend development.
+### Backend (`server/.env`)
 
-### Development Areas
-- **🎨 Frontend**: React components, UI/UX improvements, new features
-- **⚙️ Backend**: API development, authentication, database optimization
-- **🔧 DevOps**: Docker, CI/CD, deployment configurations
-- **📱 Mobile**: Progressive Web App improvements
-- **🌐 i18n**: New language support and translations
+| Variable | Use |
+| --- | --- |
+| `MONGO_URI` | MongoDB connection string |
+| `JWT_SECRET`, `JWT_EXPIRES_IN` | JWT signing secret and lifetime |
+| `SESSION_SECRET` | Express session secret; required at startup |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify OAuth and server-side Spotify integration |
+| `PORT`, `NODE_ENV` | HTTP port and runtime mode |
+| `CLIENT_URL`, `SERVER_URL` | Frontend origin and API/OAuth base URL |
+| `OAUTH_REDIRECT_ORIGINS` | Optional additional allowed OAuth origins |
+| `TRUST_PROXY` | Optional Express proxy trust configuration |
+| `PRINT_READY_ENABLED` | Enables or disables the Print Ready flow |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRINT_READY_PRICE_ID` | Stripe Checkout and webhook verification |
+| `RESEND_API_KEY` | Email delivery integration |
+| `SWAGGER_USER`, `SWAGGER_PASSWORD` | Basic authentication for `/docs` |
 
-### Ways to Contribute
+### Frontend (`client/.env.local`)
 
-- 🐛 **Bug Reports**: Found a bug? [Open an issue](https://github.com/avictormorais/posterfy/issues)
-- 💡 **Feature Requests**: Have an idea? We'd love to hear it!
-- 🌐 **Translations**: Help make Posterfy available in more languages
-- 📖 **Documentation**: Improve our docs and examples
-- 🎨 **Design**: Contribute new poster templates and styles
-- 🔐 **Security**: Help improve authentication and data security
+| Variable | Use |
+| --- | --- |
+| `VITE_API_URL` | Backend base URL; defaults to `http://localhost:5000` when omitted |
+| `VITE_SPOTIFY_CLIENT_ID`, `VITE_SPOTIFY_CLIENT_SECRET` | Spotify credentials consumed by the current frontend Spotify requests |
+| `VITE_DOMAIN` | Domain value used by selected frontend UI integrations |
+| `VITE_GA_MEASUREMENT_ID` | Optional Google Analytics 4 measurement ID |
 
-### Code Guidelines
+The `VITE_` values are injected into the browser bundle by Vite. Keep actual values out of documentation and source control, and configure them in the frontend deployment environment.
 
-- Follow the existing code style and conventions
-- Write clear, descriptive commit messages
-- Add tests for new features when applicable
-- Update documentation as needed
-- Test both frontend and backend changes
+## Available scripts
 
-### Getting Started with Development
+Run these commands from the directory indicated.
 
-1. Follow the installation steps above
-2. Create a new branch for your feature: `git checkout -b feature/your-feature-name`
-3. Make your changes
-4. Test thoroughly (both frontend and backend)
-5. Submit a pull request
+### Frontend (`client`)
 
-Please ensure that your code passes all tests and adheres to the project's style guide.
+| Script | Description |
+| --- | --- |
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Build the frontend, generate SEO snapshots and update the version |
+| `npm run build:seo` | Generate SEO snapshots |
+| `npm run preview` | Preview the production build locally |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run the Node-based frontend tests |
+| `npm run test:redirects` | Test redirect behavior |
+| `npm run test:canonical` | Validate canonical URLs |
+| `npm run predeploy` | Prepare the deployment build |
+| `npm run deploy` | Publish `dist/` through `gh-pages` |
 
-## 🎉 Community Contributions
-A huge thank you to [debug420](https://github.com/debug420) for contributing improvements to Posterfy! This fork introduced some great new features, your contributions help make Posterfy even better. 🚀
+### Backend (`server`)
 
-## 📄 License
+| Script | Description |
+| --- | --- |
+| `npm start` | Start `src/app.js` with Node.js |
+| `npm run dev` | Start the backend with nodemon |
+| `npm test` | Run the backend tests |
 
-This project is licensed under the **Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)** license.
+The backend has no separate build script; it runs the ES modules in `server/src/` directly.
 
-### License Summary
+## Development and contribution
 
-| Permission | Allowed |
-|------------|---------|
-| ✅ **Share** | Copy and redistribute the material in any medium or format |
-| ❌ **Commercial Use** | Cannot use for commercial purposes |
-| ❌ **Modify** | Cannot remix, transform, or build upon the material |
-| ⚠️ **Attribution** | Must give appropriate credit and link to license |
+Keep changes focused on the existing React, Vite, Express and MongoDB organization. Before opening a pull request, run the relevant frontend and backend tests and lint the frontend when applicable. Bug reports, feature ideas, translations and documentation improvements can be submitted through the repository's issue tracker.
 
-For complete license terms, see the [LICENSE](./LICENSE) file or visit [creativecommons.org](https://creativecommons.org/licenses/by-nc-nd/4.0/).
+## License and content notice
 
-## ⚠️ Disclaimer
+The repository includes the **Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)** license. See [LICENSE](./LICENSE) for the complete terms.
 
-- **🎓 Educational Purpose**: This project is created for educational and non-commercial purposes only
-- **🔐 User Data**: User accounts and profile information are stored securely. We do not share personal data with third parties
-- **🎵 Content Rights**: All album artwork, data, and information belong to Spotify and the respective artists
-- **🛡️ No Warranty**: This software is provided "as is" without any warranty
-- **📊 Analytics**: This app may collect anonymous usage data to improve user experience
-- **🔒 Privacy**: OAuth tokens are handled securely and never stored in plain text
-
----
-
-## 🛠️ **Tech Stack**
-
-### Frontend
-- **React 18** - UI library
-- **Vite** - Build tool and dev server
-- **Styled Components** - CSS-in-JS styling
-- **React Router** - Client-side routing
-- **React i18next** - Internationalization
-- **Axios** - HTTP client
-
-### Backend
-- **Node.js** - Runtime environment
-- **Express.js** - Web framework
-- **MongoDB** - NoSQL database
-- **Mongoose** - MongoDB object modeling
-- **Passport.js** - Authentication middleware
-- **Express Session** - Session management
-
-### Integrations
-- **Spotify Web API** - Music data and album artwork
-- **Google OAuth 2.0** - Authentication provider
-- **Spotify OAuth 2.0** - Authentication provider
-
+Album artwork and Spotify data belong to Spotify and the respective rights holders. Use exported material in accordance with the rights and rules that apply to your use case.
 
 <div align="center">
-  <p>Made with ❤️ by <a href="https://github.com/avictormorais">Victor Morais</a></p>
-  <p>🚀 Full-stack music poster creation platform</p>
+  <p>Made with love by <a href="https://github.com/avictormorais">Victor Morais</a></p>
 </div>
