@@ -166,11 +166,53 @@ const CanvasPoster = forwardRef(({ onImageReady, onError, posterData, generatePo
 
                 const watermarkTextColor = posterData.watermarkTextColor || posterData.textColor || '#ffffff';
                 const watermarkIconColor = posterData.watermarkIconColor || watermarkTextColor;
+                const getPatternColor = () => {
+                    const sampleSize = 64;
+                    const analysisCanvas = document.createElement('canvas');
+                    analysisCanvas.width = sampleSize;
+                    analysisCanvas.height = sampleSize;
+                    const analysisContext = analysisCanvas.getContext('2d', { willReadFrequently: true });
+
+                    if (!analysisContext) return '#ffffff';
+
+                    try {
+                        analysisContext.drawImage(outputCanvas, 0, 0, sampleSize, sampleSize);
+                        const { data } = analysisContext.getImageData(0, 0, sampleSize, sampleSize);
+                        let luminanceSum = 0;
+                        let pixelCount = 0;
+
+                        for (let index = 0; index < data.length; index += 4) {
+                            if (data[index + 3] === 0) continue;
+
+                            const channels = [data[index], data[index + 1], data[index + 2]].map((channel) => {
+                                const normalized = channel / 255;
+                                return normalized <= 0.03928
+                                    ? normalized / 12.92
+                                    : ((normalized + 0.055) / 1.055) ** 2.4;
+                            });
+
+                            luminanceSum += (0.2126 * channels[0]) + (0.7152 * channels[1]) + (0.0722 * channels[2]);
+                            pixelCount += 1;
+                        }
+
+                        if (!pixelCount) return '#ffffff';
+
+                        const averageLuminance = luminanceSum / pixelCount;
+                        const whiteContrast = 1.05 / (averageLuminance + 0.05);
+                        const blackContrast = (averageLuminance + 0.05) / 0.05;
+
+                        return whiteContrast >= blackContrast ? '#ffffff' : '#000000';
+                    } catch {
+                        return '#ffffff';
+                    }
+                };
+
+                const patternColor = includePatternWatermark ? getPatternColor() : '#ffffff';
                 const visibleSvg = includeWatermark
                     ? generateLogoWatermark(watermarkTextColor, watermarkWidth, watermarkHeight, watermarkIconColor)
                     : null;
                 const patternSvg = includePatternWatermark
-                    ? generateLogoWatermark('#ffffff', patternMarkWidth, patternMarkHeight, '#ffffff')
+                    ? generateLogoWatermark(patternColor, patternMarkWidth, patternMarkHeight, patternColor)
                     : null;
 
                 const loadSvgImage = (svgString) => new Promise((resolve) => {
@@ -217,7 +259,7 @@ const CanvasPoster = forwardRef(({ onImageReady, onError, posterData, generatePo
                     if (repeatedPattern) {
                         const coverSize = Math.ceil(Math.hypot(width, height));
                         ctx.save();
-                        ctx.globalAlpha = 0.065;
+                        ctx.globalAlpha = 0.2;
                         ctx.translate(width / 2, height / 2);
                         ctx.rotate(-Math.PI / 9);
                         ctx.translate(-width / 2, -height / 2);
