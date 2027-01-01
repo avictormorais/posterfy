@@ -15,6 +15,7 @@ import userRoutes from './routes/user.js'
 import posterRoutes from './routes/poster.js'
 import communityRoutes from './routes/community.js'
 import adminRoutes from './routes/admin.js'
+import announcementRoutes from './routes/announcements.js'
 import printReadyRoutes from './routes/printReady.js'
 import stripeWebhookRoutes from './routes/stripeWebhook.js'
 import { swaggerSpec } from './config/swagger.js'
@@ -106,6 +107,7 @@ app.use('/api/posters', posterRoutes)
 app.use('/api/community', communityRoutes)
 app.use('/api/print-ready', printReadyRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api/announcements', announcementRoutes)
 
 app.get('/', (req, res) => {
   res.json({

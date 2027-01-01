@@ -1,0 +1,45 @@
+/* Visual contract from Posterfy's original AlertModal. */
+.announcement-overlay { position: fixed; inset: 0; z-index: 9000; display: flex; justify-content: center; align-items: center; background: rgba(0,0,0,.5); backdrop-filter: blur(10px); animation: announcement-backdrop-in .3s ease-in-out forwards; }
+.announcement-dialog { box-sizing: content-box; width: 30%; min-width: 250px; max-height: calc(100dvh - 80px); overflow-y: auto; overscroll-behavior: contain; padding: 20px 15px; border-radius: 15px; background: var(--backgroundColor); color: var(--textColor); display: flex; justify-content: flex-start; align-items: center; flex-direction: column; box-shadow: 0 4px 8px rgba(0,0,0,.2); animation: announcement-in .3s ease-in-out forwards; }
+.announcement-dialog > * { flex-shrink: 0; }
+.announcement-header { display: flex; padding-inline: 10px; justify-content: center; align-items: center; width: 96%; }
+.announcement-brand { margin-right: 5px; display: flex; justify-content: center; align-items: center; height: 30px; }
+.announcement-header h2 { font-size: 1.25em; margin: 0 auto 0 10px; font-weight: bolder; overflow-wrap: anywhere; min-width: 0; }
+.announcement-close { background: var(--glassBackground); border: 0; padding: 0; width: 30px; height: 30px; border-radius: 10px; cursor: pointer; display: flex; justify-content: center; align-items: center; margin-left: auto; flex-shrink: 0; color: var(--textColor); font: inherit; }
+.announcement-close svg { font-size: 1.25em; }
+.announcement-close:hover { background: var(--AccentColor); }
+.announcement-close:hover svg { fill: var(--backgroundColor); }
+.announcement-divider { height: 1px; background: var(--textColor); width: 96%; margin-block: 15px; opacity: .1; }
+.announcement-dialog p { font-size: .85em; margin: 0 10px 20px; font-weight: bolder; opacity: 1; text-align: justify; white-space: pre-wrap; overflow-wrap: anywhere; max-width: calc(100% - 20px); }
+.announcement-dialog p:empty { display: none; }
+.announcement-dialog p .announcement-markdown-muted { opacity: .7; }
+.announcement-dialog p strong, .announcement-dialog p a { color: var(--textColor); font-family: inherit; font-weight: 900 !important; opacity: 1; text-decoration: none; }
+.announcement-dialog p a { cursor: pointer; }
+.announcement-image { box-sizing: content-box; display: block; width: 96%; margin-inline: auto; height: auto; border-radius: 10px; border: 0; }
+.announcement-actions { display: flex; align-items: center; justify-content: space-between; width: 98%; margin-top: 20px; gap: 10px; }
+.announcement-actions > :only-child { margin-left: auto; }
+.announcement-button { box-sizing: border-box; background: transparent; border: 2px solid var(--textColor); color: var(--textColor); padding: 10px 15px; border-radius: 50px; cursor: pointer; font-family: inherit; font-weight: bolder; font-size: .9em; text-decoration: none; text-align: center; overflow-wrap: anywhere; }
+.announcement-button:hover { background: var(--textColor); color: var(--backgroundColor); }
+.announcement-button.primary { background: var(--textColor); color: var(--backgroundColor); }
+.announcement-button.primary:hover { background: var(--AccentColor); border-color: var(--AccentColor); }
+.announcement-dialog :focus-visible { outline: 2px solid var(--AccentColor); outline-offset: 3px; }
+.announcement-overlay.is-closing { animation: announcement-backdrop-out .3s ease-in-out forwards; }
+.announcement-overlay.is-closing .announcement-dialog { animation: announcement-out .3s ease-in-out forwards; }
+@keyframes announcement-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
+@keyframes announcement-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.9); } }
+@keyframes announcement-backdrop-in { from { backdrop-filter: blur(0); background: rgba(0,0,0,0); } to { backdrop-filter: blur(10px); background: rgba(0,0,0,.5); } }
+@keyframes announcement-backdrop-out { from { backdrop-filter: blur(10px); background: rgba(0,0,0,.5); } to { backdrop-filter: blur(0); background: rgba(0,0,0,0); } }
+@media (max-width: 1400px) { .announcement-dialog { width: 40%; } }
+@media (max-width: 1050px) { .announcement-dialog { width: 50%; } }
+@media (max-width: 800px) { .announcement-dialog { width: 70%; } }
+@media (max-width: 768px) {
+  .announcement-overlay { box-sizing: border-box; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  .announcement-dialog { box-sizing: border-box; width: min(520px, 100%); min-width: 0; max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 16px; }
+  .announcement-header { box-sizing: border-box; width: 100%; padding: 0; min-width: 0; align-items: center; }
+  .announcement-header h2 { font-size: 1.1rem; }
+  .announcement-close { width: 44px; height: 44px; }
+  .announcement-dialog p { text-align: left; line-height: 1.6; }
+  .announcement-actions { width: 100%; flex-wrap: wrap; }
+  .announcement-actions > * { min-height: 44px; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .announcement-overlay, .announcement-dialog, .announcement-overlay.is-closing, .announcement-overlay.is-closing .announcement-dialog { animation: none; } }

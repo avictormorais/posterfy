@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
-import { IoBarChart, IoPeople, IoImage, IoDocumentText, IoHeart, IoTrophy, IoCard, IoMail } from 'react-icons/io5'
+import { IoBarChart, IoPeople, IoImage, IoDocumentText, IoHeart, IoTrophy, IoCard, IoMail, IoMegaphone } from 'react-icons/io5'
 import OverviewTab from './tabs/OverviewTab'
 import UsersTab from './tabs/UsersTab'
 import PostersTab from './tabs/PostersTab'
@@ -12,8 +12,9 @@ import HealthTab from './tabs/HealthTab'
 import TopsTab from './tabs/TopsTab'
 import CommerceTab from './tabs/CommerceTab'
 import SupportTab from './tabs/SupportTab'
+import AnnouncementsTab from './tabs/AnnouncementsTab'
 
-const TABS = ['Overview', 'Tops', 'Users', 'Posters', 'Commerce', 'Support', 'Logs'] // 'Health'
+const TABS = ['Overview', 'Tops', 'Users', 'Posters', 'Commerce', 'Support', 'Announcements', 'Logs'] // 'Health'
 
 const TAB_ICONS = {
   Overview: IoBarChart,
@@ -22,6 +23,7 @@ const TAB_ICONS = {
   Posters: IoImage,
   Commerce: IoCard,
   Support: IoMail,
+  Announcements: IoMegaphone,
   Logs: IoDocumentText,
   Health: IoHeart,
 }
@@ -270,7 +272,8 @@ const Main = styled.main`
 `
 
 export default function Admin() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const tabLabel = tab => tab === 'Announcements' ? ({ pt: 'Anúncios', en: 'Announcements', es: 'Anuncios', zh: '公告' }[i18n.language.split('-')[0]] || 'Announcements') : t(`ADMIN_${tab}`, { defaultValue: tab })
   const navigate = useNavigate()
   const { user } = useAuth()
   const [activeTab, setActiveTab] = useState('Overview')
@@ -293,9 +296,9 @@ export default function Admin() {
             const Icon = TAB_ICONS[tab]
             const isActive = activeTab === tab
             return (
-              <TabButton key={tab} $active={isActive} onClick={() => setActiveTab(tab)}>
+              <TabButton key={tab} title={tabLabel(tab)} aria-label={tabLabel(tab)} $active={isActive} onClick={() => setActiveTab(tab)}>
                 <TabIconWrapper $active={isActive}><Icon /></TabIconWrapper>
-                <TabLabel>{t(`ADMIN_${tab}`)}</TabLabel>
+                <TabLabel>{tabLabel(tab)}</TabLabel>
               </TabButton>
             )
           })}
@@ -309,6 +312,7 @@ export default function Admin() {
         {activeTab === 'Posters' && <PostersTab />}
         {activeTab === 'Commerce' && <CommerceTab />}
         {activeTab === 'Support' && <SupportTab />}
+        {activeTab === 'Announcements' && <AnnouncementsTab />}
         {activeTab === 'Logs' && <LogsTab />}
         {activeTab === 'Health' && <HealthTab />}
       </Main>

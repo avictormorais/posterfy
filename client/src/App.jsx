@@ -5,6 +5,7 @@ import { usePageTracking } from './hooks/usePageTracking';
 import { initScrollTracking } from './services/enhancedAnalytics';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
+import { AnnouncementsProvider } from './contexts/AnnouncementsContext';
 import { PrintReadyProvider } from './contexts/PrintReadyContext';
 import Layout from './components/Layout/Layout';
 import Home from './pages/Home/Home';
@@ -89,6 +90,7 @@ function App() {
           <AnalyticsInitializer />
           
           <Router>
+            <AnnouncementsProvider>
             <SEOProvider>
               <ScrollToTop />
               <RouteTransitionProvider>
@@ -136,6 +138,7 @@ function App() {
               </Routes>
               </RouteTransitionProvider>
             </SEOProvider>
+            </AnnouncementsProvider>
           </Router>
         </AuthProvider>
       </PrintReadyProvider>

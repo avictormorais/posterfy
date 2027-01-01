@@ -5,10 +5,12 @@ import { authenticateToken } from '../utils/jwt.js'
 import { requireAdmin } from '../middlewares/auth.js'
 import { adminLimiter } from '../middlewares/rateLimiter.js'
 import { auditLog } from '../middlewares/auditLog.js'
+import { createAnnouncementAdminRouter } from './announcements.js'
 
 const router = express.Router()
 
 router.use(authenticateToken, requireAdmin, adminLimiter)
+router.use('/announcements', createAnnouncementAdminRouter({ audit: auditLog }))
 
 /**
  * @openapi

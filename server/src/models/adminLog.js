@@ -11,6 +11,8 @@ const AdminLogSchema = new mongoose.Schema({
     type: String,
     required: true,
     enum: [
+      'create_announcement', 'update_announcement', 'publish_announcement',
+      'pause_announcement', 'archive_announcement', 'restore_announcement', 'delete_announcement',
       'ban_user', 'unban_user',
       'delete_poster', 'restore_poster', 'change_visibility', 'edit_poster',
       'promote_admin', 'demote_admin', 'force_logout',
@@ -26,7 +28,7 @@ const AdminLogSchema = new mongoose.Schema({
   targetType: {
     type: String,
     required: true,
-    enum: ['user', 'poster', 'print_unlock', 'print_ready_account_grant']
+    enum: ['user', 'poster', 'print_unlock', 'print_ready_account_grant', 'announcement']
   },
   targetId: {
     type: mongoose.Schema.Types.ObjectId,

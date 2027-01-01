@@ -8,6 +8,8 @@ import {
 } from '../AdminStyles'
 
 const ACTION_TYPES = [
+  'create_announcement', 'update_announcement', 'publish_announcement',
+  'pause_announcement', 'archive_announcement', 'restore_announcement', 'delete_announcement',
   '', 'ban_user', 'unban_user', 'delete_poster', 'restore_poster',
   'change_visibility', 'edit_poster', 'promote_admin', 'demote_admin', 'force_logout',
   'edit_user', 'grant_print_unlock', 'revoke_print_unlock'
